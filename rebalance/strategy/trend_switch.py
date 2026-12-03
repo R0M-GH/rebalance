@@ -33,6 +33,9 @@ class TrendState:
     confirm_days: int
     last_flip_date: str | None
     ma_window: int
+    # The next close decides the count against this exact price: a close of c is above the
+    # new 200-day average (S199 + c) / 200 exactly when c > S199 / 199, the mean of the last 199 closes.
+    line_next: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -101,7 +104,27 @@ def compute_trend_state(
         confirm_days=confirm_days,
         last_flip_date=str(pd.Timestamp(flip_dates[-1]).date()) if len(flip_dates) else None,
         ma_window=ma_window,
+        line_next=float(closes.iloc[-(ma_window - 1) :].mean()),
     )
+
+
+def trend_series(
+    closes: pd.Series,
+    *,
+    sessions: int = 260,
+    ma_window: int = MA_WINDOW,
+    confirm_days: int = CONFIRM_DAYS,
+) -> dict[str, list[Any]]:
+    """Last ``sessions`` days of SPY close, its 200-day average and the rule's side, for charting."""
+    closes = closes.dropna().astype(float)
+    gate = confirm_gate(closes, ma_window=ma_window, confirm_days=confirm_days).dropna(subset=["ma", "risk_on"])
+    tail = gate.iloc[-sessions:]
+    return {
+        "dates": [str(pd.Timestamp(d).date()) for d in tail.index],
+        "spy": [round(float(closes.loc[d]), 2) for d in tail.index],
+        "ma": [round(float(v), 2) for v in tail["ma"]],
+        "on": [int(v) for v in tail["risk_on"]],
+    }
 
 
 def recent_flips(

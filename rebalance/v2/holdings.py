@@ -72,6 +72,14 @@ def account_label(acct: dict[str, Any]) -> tuple[str, str]:
     return name, kind
 
 
+def _cost_basis(p: dict[str, Any], shares: float) -> float | None:
+    total = _num(p.get("cost_basis"), p.get("total_cost"))
+    if total is not None:
+        return total
+    avg = _num(p.get("average_buy_price"))
+    return avg * shares if avg is not None else None
+
+
 def normalize_positions(raw_positions: Any) -> list[dict[str, Any]]:
     out = []
     for p in _as_list(raw_positions, _POSITION_KEYS):
@@ -84,7 +92,7 @@ def normalize_positions(raw_positions: Any) -> list[dict[str, Any]]:
                 "ticker": str(ticker).upper(),
                 "shares": shares,
                 "value_usd": _num(p.get("market_value"), p.get("equity"), p.get("value")),
-                "cost_basis_usd": _num(p.get("cost_basis"), p.get("total_cost")),
+                "cost_basis_usd": _cost_basis(p, shares),
             }
         )
     return out

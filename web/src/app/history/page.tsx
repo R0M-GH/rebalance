@@ -21,7 +21,10 @@ export default async function HistoryPage() {
           {signal?.confirm_days ?? 5} closes in a row below it, switch to <span className="text-fg">VOO</span> (1x). Switch back after{' '}
           {signal?.confirm_days ?? 5} closes above. Never cash.
         </p>
-        <p className="mt-3 text-[13px] text-faint">Backtest 1999 to now: 11.6%/yr vs 8.3% for the S&amp;P, about 1.6 switches a year.</p>
+        <p className="mt-3 text-[13px] text-muted">
+          Simulated 1999 to now (SSO modeled before its 2006 launch): about 11.6%/yr vs 8.3% for the S&amp;P, roughly 1.6 switches a
+          year, with deeper drops along the way.
+        </p>
       </section>
 
       {flips.length === 0 ? (
@@ -37,25 +40,31 @@ export default async function HistoryPage() {
               <li key={f.date} className="card p-5">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="font-semibold">
-                    <span className={f.to === 'SSO' ? 'text-mint' : 'text-fg'}>→ {f.to}</span>{' '}
+                    <span className={f.to === 'SSO' ? 'text-mint' : 'text-cool'}>→ {f.to}</span>{' '}
                     <span className="font-normal text-muted">{fundName(f.to)}</span>
                   </p>
-                  {f.until == null && <span className="rounded-full bg-mint/15 px-2 py-0.5 text-[11px] font-bold uppercase text-mint">now</span>}
+                  {f.until == null && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${f.to === 'SSO' ? 'bg-mint/15 text-mint' : 'bg-cool/15 text-cool'}`}
+                    >
+                      now
+                    </span>
+                  )}
                 </div>
-                <p className="mt-1 text-[13px] text-faint">
-                  {longDay(f.date)} – {f.until ? longDay(f.until) : 'today'} · {weekdaysBetween(f.date, end)} trading days
+                <p className="mt-1 text-[13px] text-muted">
+                  {longDay(f.date)} – {f.until ? longDay(f.until) : 'today'} · ~{weekdaysBetween(f.date, end)} trading days
                 </p>
                 <dl className="mt-3 grid grid-cols-3 gap-2 font-mono text-[13px]">
                   <div className="rounded-xl bg-surface-2 px-3 py-2">
-                    <dt className="text-[10px] uppercase tracking-wider text-faint">SSO</dt>
+                    <dt className="text-[10px] uppercase tracking-wider text-muted">SSO</dt>
                     <dd>{pct(f.sso_pct)}</dd>
                   </div>
                   <div className="rounded-xl bg-surface-2 px-3 py-2">
-                    <dt className="text-[10px] uppercase tracking-wider text-faint">VOO</dt>
+                    <dt className="text-[10px] uppercase tracking-wider text-muted">VOO</dt>
                     <dd>{pct(f.voo_pct)}</dd>
                   </div>
                   <div className="rounded-xl bg-surface-2 px-3 py-2">
-                    <dt className="text-[10px] uppercase tracking-wider text-faint">Rule edge</dt>
+                    <dt className="text-[10px] uppercase tracking-wider text-muted">Rule edge</dt>
                     <dd className={edge == null ? '' : edge >= 0 ? 'text-mint' : 'text-bad'}>{pct(edge)}</dd>
                   </div>
                 </dl>
@@ -64,7 +73,7 @@ export default async function HistoryPage() {
           })}
         </ol>
       )}
-      <p className="px-1 text-[12px] leading-relaxed text-faint">
+      <p className="px-1 text-[12px] leading-relaxed text-muted">
         Rule edge = what the held fund did minus what the other one did over the same stretch. Whipsaws show up as negative edges; they
         are the cost of the rule, and the long stretches pay for them.
       </p>

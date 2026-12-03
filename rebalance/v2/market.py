@@ -9,7 +9,9 @@ import pandas as pd
 
 ET = ZoneInfo("America/New_York")
 CLOSE_SETTLED = time(16, 15)  # Yahoo's daily bar is final a few minutes after 16:00 ET
-HISTORY_PERIOD = "5y"
+# 15y so the 200-day average and the rule's state settle long before any flip we report
+# (5y started the rule mid-2022 and invented a flip).
+HISTORY_PERIOD = "15y"
 
 
 def completed_closes(closes: pd.Series, now: datetime | None = None) -> pd.Series:
@@ -25,7 +27,7 @@ def completed_closes(closes: pd.Series, now: datetime | None = None) -> pd.Serie
 
 
 def fetch_closes(tickers: list[str]) -> pd.DataFrame:
-    """Daily adjusted closes for ``tickers`` over the last five years."""
+    """Daily adjusted closes for ``tickers`` over ``HISTORY_PERIOD``."""
     import yfinance as yf
 
     data = yf.download(tickers, period=HISTORY_PERIOD, auto_adjust=True, progress=False)["Close"]

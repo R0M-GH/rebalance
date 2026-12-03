@@ -1,11 +1,18 @@
 import 'server-only'
 import { sql } from '@/lib/db'
-import type { Account, Flip, Payload, Signal } from '@/lib/ingest/schema'
+import type { Account, Flip, Payload, Signal, Trend } from '@/lib/ingest/schema'
+import { nextSleeveDay, type SleeveDay } from '@/lib/ledger'
 import type { PushDevice } from '@/lib/notify/webpush'
 
 /** Every query the app runs. All schema-qualified; the DB role can reach nothing else. */
 
-export type StoredSignal = Signal & { received_at: Date; prices: Record<string, number>; flips: Flip[] }
+export type StoredSignal = Signal & {
+  received_at: Date
+  prices: Record<string, number>
+  flips: Flip[]
+  line_next: number | null
+  trend: Trend | null
+}
 export type StoredHoldings = { synced_at: Date; source: string; accounts: Account[] }
 export type SyncStatus = {
   last_ingest_at: Date | null
@@ -22,6 +29,9 @@ const isoDate = (d: unknown): string | null => {
 }
 
 type SignalRow = Omit<StoredSignal, 'as_of' | 'last_flip_date' | 'ma_window'> & { as_of: Date | string; last_flip_date: Date | string | null }
+type SleeveRow = Omit<SleeveDay, 'as_of'> & { as_of: Date | string }
+
+const toSleeveDay = (row: SleeveRow): SleeveDay => ({ ...row, as_of: isoDate(row.as_of)! })
 
 function toSignal(row: SignalRow): StoredSignal {
   return { ...row, as_of: isoDate(row.as_of)!, last_flip_date: isoDate(row.last_flip_date), ma_window: 200 }
@@ -64,27 +74,47 @@ export async function claimIngest(signature: string): Promise<boolean> {
   return rows.length === 1
 }
 
-/** Stores one ingest atomically: the day's signal, holdings if any, and sync health. */
-export async function saveIngest(p: Payload): Promise<SyncStatus> {
+/** Stores one ingest atomically: the day's signal, holdings + growth ledger if any, and sync health. */
+export async function saveIngest(p: Payload, sleeveKinds: string[]): Promise<SyncStatus> {
   const s = p.signal
+  const trend = p.trend ?? null
   return sql().begin(async (tx) => {
     await tx`
       insert into rebalance.signal_days
-        (as_of, risk_on, hold_ticker, pending_days, confirm_days, spy_close, spy_ma200, spy_vs_ma_pct, last_flip_date, prices, flips)
+        (as_of, risk_on, hold_ticker, pending_days, confirm_days, spy_close, spy_ma200, spy_vs_ma_pct, last_flip_date, prices, flips,
+         line_next, trend)
       values
         (${s.as_of}, ${s.risk_on}, ${s.hold_ticker}, ${s.pending_days}, ${s.confirm_days}, ${s.spy_close}, ${s.spy_ma200},
-         ${s.spy_vs_ma_pct}, ${s.last_flip_date}, ${tx.json(p.prices)}, ${tx.json(p.flips)})
+         ${s.spy_vs_ma_pct}, ${s.last_flip_date}, ${tx.json(p.prices)}, ${tx.json(p.flips)},
+         ${s.line_next ?? null}, ${trend ? tx.json(trend) : null})
       on conflict (as_of) do update set
         received_at = now(), risk_on = excluded.risk_on, hold_ticker = excluded.hold_ticker,
         pending_days = excluded.pending_days, confirm_days = excluded.confirm_days, spy_close = excluded.spy_close,
         spy_ma200 = excluded.spy_ma200, spy_vs_ma_pct = excluded.spy_vs_ma_pct, last_flip_date = excluded.last_flip_date,
-        prices = excluded.prices, flips = excluded.flips`
+        prices = excluded.prices, flips = excluded.flips, line_next = excluded.line_next, trend = excluded.trend`
 
     if (p.holdings) {
       await tx`
         insert into rebalance.holdings (synced_at, source, accounts)
         values (${p.holdings.synced_at}, ${p.holdings.source}, ${tx.json(p.holdings.accounts)})`
       await tx`delete from rebalance.holdings where synced_at < now() - interval '90 days'`
+
+      const [prevRow] = await tx<SleeveRow[]>`
+        select * from rebalance.sleeve_days where as_of < ${s.as_of} order by as_of desc limit 1`
+      const day = nextSleeveDay(prevRow ? toSleeveDay(prevRow) : null, {
+        as_of: s.as_of,
+        risk_on: s.risk_on,
+        accounts: p.holdings.accounts,
+        prices: p.prices,
+        sleeveKinds,
+      })
+      await tx`
+        insert into rebalance.sleeve_days (as_of, value_usd, cash_usd, shares, prices, risk_on, twr, model, voo)
+        values (${day.as_of}, ${day.value_usd}, ${day.cash_usd}, ${tx.json(day.shares)}, ${tx.json(day.prices)}, ${day.risk_on},
+                ${day.twr}, ${day.model}, ${day.voo})
+        on conflict (as_of) do update set
+          value_usd = excluded.value_usd, cash_usd = excluded.cash_usd, shares = excluded.shares, prices = excluded.prices,
+          risk_on = excluded.risk_on, twr = excluded.twr, model = excluded.model, voo = excluded.voo, created_at = now()`
     }
 
     const [row] = await tx<SyncStatus[]>`
@@ -140,4 +170,28 @@ export async function removeDevice(endpoint: string): Promise<void> {
 export async function pruneDevices(ids: string[], touched: string[]): Promise<void> {
   if (ids.length) await sql()`delete from rebalance.push_subscriptions where id in ${sql()(ids)}`
   if (touched.length) await sql()`update rebalance.push_subscriptions set last_used_at = now() where id in ${sql()(touched)}`
+}
+
+/** Growth ledger, oldest first. */
+export async function sleeveDays(limit = 400): Promise<SleeveDay[]> {
+  const rows = await sql()<SleeveRow[]>`
+    select as_of, value_usd, cash_usd, shares, prices, risk_on, twr, model, voo
+    from (select * from rebalance.sleeve_days order by as_of desc limit ${limit}) recent order by as_of`
+  return rows.map(toSleeveDay)
+}
+
+export type TradeMark = { account: string; step: number; done_at: Date }
+
+export async function tradeMarks(planKey: string): Promise<TradeMark[]> {
+  return sql()<TradeMark[]>`select account, step, done_at from rebalance.trade_marks where plan_key = ${planKey}`
+}
+
+export async function setTradeMark(planKey: string, account: string, step: number, done: boolean): Promise<void> {
+  if (done) {
+    await sql()`
+      insert into rebalance.trade_marks (plan_key, account, step) values (${planKey}, ${account}, ${step})
+      on conflict do nothing`
+  } else {
+    await sql()`delete from rebalance.trade_marks where plan_key = ${planKey} and account = ${account} and step = ${step}`
+  }
 }

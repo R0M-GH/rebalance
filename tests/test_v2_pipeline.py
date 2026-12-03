@@ -119,3 +119,8 @@ def test_duplicate_account_names_get_numbered() -> None:
 
     accounts = [{"name": "Roth IRA"}, {"name": "Individual"}, {"name": "Roth IRA"}]
     assert [a["name"] for a in with_unique_names(accounts)] == ["Roth IRA", "Individual", "Roth IRA 2"]
+
+
+def test_cost_basis_from_average_buy_price() -> None:
+    out = normalize_positions({"data": {"positions": [{"symbol": "SSO", "quantity": "10", "average_buy_price": "50.5"}]}})
+    assert out[0]["cost_basis_usd"] == 505.0

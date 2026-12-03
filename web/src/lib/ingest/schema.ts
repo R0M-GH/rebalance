@@ -17,6 +17,8 @@ export const signalSchema = z.object({
   confirm_days: z.number().int().min(1).max(50),
   last_flip_date: isoDate.nullable(),
   ma_window: z.number().int().positive(),
+  /** SPY price the next close must beat (or stay under): the mean of the last 199 closes. */
+  line_next: finite.nullable().optional(),
 })
 
 export const flipSchema = z.object({
@@ -41,12 +43,25 @@ export const accountSchema = z.object({
   positions: z.array(positionSchema).max(500),
 })
 
+/** Last ~260 sessions for the trend chart; arrays are parallel. */
+export const trendSchema = z
+  .object({
+    dates: z.array(isoDate).max(400),
+    spy: z.array(finite).max(400),
+    ma: z.array(finite).max(400),
+    on: z.array(z.union([z.literal(0), z.literal(1)])).max(400),
+  })
+  .refine((t) => t.spy.length === t.dates.length && t.ma.length === t.dates.length && t.on.length === t.dates.length, {
+    message: 'trend arrays must be the same length',
+  })
+
 export const payloadSchema = z.object({
   version: z.literal(1),
   generated_at: z.string().datetime({ offset: true }),
   signal: signalSchema,
   prices: z.record(ticker, finite),
   flips: z.array(flipSchema).max(50),
+  trend: trendSchema.nullable().optional(),
   holdings: z
     .object({
       source: z.string().max(40),
@@ -59,5 +74,6 @@ export const payloadSchema = z.object({
 
 export type Signal = z.infer<typeof signalSchema>
 export type Flip = z.infer<typeof flipSchema>
+export type Trend = z.infer<typeof trendSchema>
 export type Account = z.infer<typeof accountSchema>
 export type Payload = z.infer<typeof payloadSchema>

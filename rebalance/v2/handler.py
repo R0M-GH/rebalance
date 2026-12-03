@@ -19,6 +19,7 @@ from rebalance.strategy.trend_switch import (
     UNLEVERED_TICKER,
     compute_trend_state,
     recent_flips,
+    trend_series,
 )
 from rebalance.v2.holdings import account_ref, build_account, is_active, list_accounts, with_unique_names
 from rebalance.v2.ingest import post_payload
@@ -31,13 +32,13 @@ PAYLOAD_VERSION = 1
 PRICE_TICKERS = ["SPY", LEVERAGED_TICKER, UNLEVERED_TICKER]
 
 
-def build_signal() -> tuple[dict[str, Any], dict[str, float], list[dict[str, Any]]]:
+def build_signal() -> tuple[dict[str, Any], dict[str, float], list[dict[str, Any]], dict[str, list[Any]]]:
     closes = fetch_closes(PRICE_TICKERS)
     spy = completed_closes(closes["SPY"])
     state = compute_trend_state(spy)
     prices = {t: float(closes[t].dropna().iloc[-1]) for t in PRICE_TICKERS}
     flips = recent_flips(spy, closes.loc[: spy.index[-1]])
-    return state.to_dict(), prices, flips
+    return state.to_dict(), prices, flips, trend_series(spy)
 
 
 async def _read_robinhood(secret_id: str) -> dict[str, Any]:
@@ -103,7 +104,7 @@ def _secret(arn_env: str) -> str:
 
 
 def build_payload() -> dict[str, Any]:
-    signal, prices, flips = build_signal()
+    signal, prices, flips, trend = build_signal()
     holdings, sync_error = read_holdings()
     return {
         "version": PAYLOAD_VERSION,
@@ -111,6 +112,7 @@ def build_payload() -> dict[str, Any]:
         "signal": signal,
         "prices": prices,
         "flips": flips,
+        "trend": trend,
         "holdings": holdings,
         "sync_error": sync_error,
     }

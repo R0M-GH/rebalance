@@ -61,7 +61,8 @@ body {
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--faint);
+  /* muted, not faint: faint on surface-1 is ~3.3:1, too low for 11px text */
+  color: var(--muted);
 }
 
 .btn {

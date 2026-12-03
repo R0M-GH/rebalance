@@ -1,4 +1,5 @@
 import { Nav } from './nav'
+import { RefreshOnResume } from './refresh-on-resume'
 
 export function Shell({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -11,6 +12,7 @@ export function Shell({ title, aside, children }: { title: string; aside?: React
         <div className="space-y-3">{children}</div>
       </main>
       <Nav />
+      <RefreshOnResume />
     </>
   )
 }

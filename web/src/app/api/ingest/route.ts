@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const payload = parsed.data
   const previous = await repo.signalBefore(payload.signal.as_of)
-  const status = await repo.saveIngest(payload)
+  const status = await repo.saveIngest(payload, env.sleeveAccountKinds())
 
   // Plan from the freshest holdings we have (this run's, or the last good sync).
   const holdings = payload.holdings ?? (await repo.latestHoldings())

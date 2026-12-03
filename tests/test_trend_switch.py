@@ -109,3 +109,25 @@ def test_recent_flips_reports_moves_since_each_flip() -> None:
     assert flips[1]["until"] == flips[0]["date"]
     assert flips[0]["sso_pct"] > 0
     assert flips[0]["voo_pct"] == 0
+
+
+def test_line_next_is_the_exact_threshold_for_the_next_close() -> None:
+    from rebalance.strategy.trend_switch import confirm_gate
+
+    rng = np.random.default_rng(7)
+    closes = _series(list(100 + np.cumsum(rng.normal(0, 1, 260))))
+    line = compute_trend_state(closes, ma_window=MA).line_next
+    for c in (line - 0.01, line + 0.01):
+        nxt = pd.concat([closes, pd.Series([c], index=[closes.index[-1] + pd.Timedelta(days=1)])])
+        ma = nxt.rolling(MA).mean().iloc[-1]
+        assert (c > ma) == (c > line)
+
+
+def test_trend_series_tail_aligns() -> None:
+    from rebalance.strategy.trend_switch import trend_series
+
+    closes = _series([100.0 + i * 0.1 for i in range(400)])
+    t = trend_series(closes, sessions=50, ma_window=MA)
+    assert len(t["dates"]) == len(t["spy"]) == len(t["ma"]) == len(t["on"]) == 50
+    assert t["dates"][-1] == str(closes.index[-1].date())
+    assert set(t["on"]) <= {0, 1}

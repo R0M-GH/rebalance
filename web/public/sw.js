@@ -1,7 +1,7 @@
 /**
  * Rebalance service worker: shows Web Push notifications and opens the app on tap.
  * No fetch handler and no caching on purpose: a cached page could show a stale signal.
- * Payload: { title, body, url } (src/lib/notify/webpush.ts).
+ * Payload: { title, body, url, badge? } (src/lib/notify/webpush.ts).
  */
 
 self.addEventListener('install', () => self.skipWaiting())
@@ -13,6 +13,10 @@ self.addEventListener('push', (event) => {
     data = event.data ? event.data.json() : {}
   } catch {
     data = { body: event.data ? event.data.text() : '' }
+  }
+  // A trade to place: put a 1 on the home-screen icon (cleared when Today shows nothing to do).
+  if (data.badge === true && self.navigator && typeof self.navigator.setAppBadge === 'function') {
+    self.navigator.setAppBadge(1).catch(() => undefined)
   }
   // iOS revokes subscriptions whose pushes show nothing, so always show something.
   event.waitUntil(

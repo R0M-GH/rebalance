@@ -15,7 +15,8 @@ const ERROR_LIMIT = 200
 const PUSH_SERVICE_HOSTS = ['push.apple.com', 'fcm.googleapis.com', 'push.services.mozilla.com', 'notify.windows.com']
 
 export type PushDevice = { id: string; endpoint: string; p256dh: string; auth: string }
-export type PushMessage = { title: string; body: string; url: string }
+/** `badge`: set the home-screen app badge (a trade to place). */
+export type PushMessage = { title: string; body: string; url: string; badge?: boolean }
 export type FanOutResult = { sent: string[]; gone: string[]; errors: string[] }
 
 export function isPushServiceEndpoint(endpoint: string): boolean {

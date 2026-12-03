@@ -9,7 +9,8 @@ export async function dispatch(notices: Notice[]): Promise<{ key: string; device
   for (const notice of notices) {
     if (!(await repo.claimNotice(notice))) continue
     const devices = await repo.pushDevices()
-    const outcome = await sendToDevices(devices, { title: notice.title, body: notice.body, url: notice.url })
+    const badge = notice.kind === 'flip' || notice.kind === 'reminder'
+    const outcome = await sendToDevices(devices, { title: notice.title, body: notice.body, url: notice.url, badge })
     await repo.pruneDevices(outcome.gone, outcome.sent)
     const error = outcome.sent.length === 0 ? (outcome.errors[0] ?? 'no subscribed devices') : null
     await repo.recordNoticeResult(notice.key, outcome.sent.length, error)
