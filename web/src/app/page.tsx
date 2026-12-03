@@ -4,7 +4,7 @@ import { requireUserId } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { ago, fundName, marketDay, money, pct } from '@/lib/format'
 import type { Account } from '@/lib/ingest/schema'
-import { buildPlan, LEVERAGED, shares, UNLEVERED_EQUIVALENTS, type Plan } from '@/lib/plan'
+import { buildPlan, isSleeveTicker, LEVERAGED, shares, UNLEVERED_EQUIVALENTS, type Plan, type Step } from '@/lib/plan'
 import * as repo from '@/lib/repo'
 
 export const dynamic = 'force-dynamic'
@@ -27,7 +27,10 @@ export default async function TodayPage() {
 
   const kinds = env.sleeveAccountKinds()
   const plan = buildPlan(signal, holdings?.accounts ?? null, signal.prices, kinds)
-  const sleeveAccounts = (holdings?.accounts ?? []).filter((a) => kinds.includes(a.kind))
+  // Empty accounts (e.g. a spare Roth with nothing in it) are hidden.
+  const sleeveAccounts = (holdings?.accounts ?? []).filter(
+    (a) => kinds.includes(a.kind) && (a.positions.some((p) => isSleeveTicker(p.ticker)) || (a.cash_usd ?? 0) >= 1)
+  )
 
   return (
     <Shell title="Today" aside={<>{marketDay(signal.as_of)} close</>}>
@@ -46,13 +49,18 @@ function Hero({ signal }: { signal: repo.StoredSignal }) {
   const above = signal.spy_vs_ma_pct > 0
   return (
     <section className="card overflow-hidden p-5">
-      <p className="label">Hold</p>
+      <div className="flex items-center gap-2">
+        <p className="label">Hold</p>
+        <span className={`text-[11px] font-semibold uppercase tracking-wide ${signal.risk_on ? 'text-mint' : 'text-cool'}`}>
+          {signal.risk_on ? '▲ Leveraged · 2x' : '▼ Defensive · 1x'}
+        </span>
+      </div>
       <div className="mt-1 flex items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[56px] font-semibold leading-none tracking-tight">{signal.hold_ticker}</p>
           <p className="mt-2 text-[15px] text-muted">{fundName(signal.hold_ticker)}</p>
         </div>
-        <Vial pending={signal.pending_days} confirm={signal.confirm_days} className="mb-1 w-36 shrink-0" />
+        <Vial pending={signal.pending_days} confirm={signal.confirm_days} riskOn={signal.risk_on} className="mb-1 w-36 shrink-0" />
       </div>
       <p className="mt-5 border-t border-hairline pt-4 text-[14px] leading-relaxed text-muted">
         The S&amp;P closed <span className="text-fg">{pct(Math.abs(signal.spy_vs_ma_pct)).replace(/^[+−]/, '')}</span>{' '}
@@ -91,11 +99,14 @@ function PlanCard({ plan, target }: { plan: Plan; target: string }) {
       </section>
     )
   }
+  const isSwitch = plan.status === 'switch'
+  const title = isSwitch ? `Switch to ${target}` : `Put the cash in ${target}`
+  const total = isSwitch ? plan.moveUsd + plan.accounts.reduce((sum, a) => sum + (a.steps.at(-1)?.cashUsd ?? 0), 0) : plan.cashUsd
   return (
     <section className="card border-act/40 p-5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[17px] font-semibold text-act">Switch to {target}</p>
-        <p className="font-mono text-[13px] text-muted">{money(plan.moveUsd)}</p>
+        <p className="text-[17px] font-semibold text-act">{title}</p>
+        <p className="font-mono text-[13px] text-muted">{money(total)}</p>
       </div>
       <ol className="mt-4 space-y-4">
         {plan.accounts.map(({ account, steps }) => (
@@ -110,9 +121,7 @@ function PlanCard({ plan, target }: { plan: Plan; target: string }) {
                   >
                     {s.action}
                   </span>
-                  <span className="flex-1 font-medium">
-                    {s.action === 'sell' ? `All ${s.shares != null ? shares(s.shares) + ' ' : ''}${s.ticker}` : `${s.ticker} with the cash`}
-                  </span>
+                  <span className="flex-1 font-medium">{stepText(s)}</span>
                   <span className="font-mono text-[13px] text-muted">~{money(s.usd)}</span>
                 </li>
               ))}
@@ -121,10 +130,21 @@ function PlanCard({ plan, target }: { plan: Plan; target: string }) {
         ))}
       </ol>
       <p className="mt-4 text-[13px] leading-relaxed text-muted">
-        Sell first, then buy once the sale fills. Market orders during market hours are fine; any time the next trading day works.
+        {isSwitch
+          ? 'Sell first, then buy once the sale fills. The buy uses all the money from the sale plus any cash already sitting in the account. Market orders during market hours are fine; any time the next trading day works.'
+          : "Your positions already match the rule; this is just idle cash. The rule is never in cash, so it goes into the same fund. A market order during market hours is fine."}
       </p>
     </section>
   )
+}
+
+function stepText(s: Step): string {
+  if (s.action === 'sell') return `All ${s.shares != null ? shares(s.shares) + ' ' : ''}${s.ticker}`
+  const cash = s.cashUsd ?? 0
+  const fromSale = s.usd - cash
+  if (cash > 0 && fromSale >= 1) return `${s.ticker} with the sale + ${money(cash)} cash`
+  if (cash > 0) return `${s.ticker} with the ${money(cash)} cash`
+  return `${s.ticker} with the sale money`
 }
 
 function Watch({ pending, confirm, riskOn }: { pending: number; confirm: number; riskOn: boolean }) {

@@ -37,7 +37,7 @@ export function weekBucket(now: Date): number {
 }
 
 function planLines(plan: Plan): string {
-  if (plan.status === 'switch') return describeSteps(plan.accounts).join('. ') + '.'
+  if (plan.status === 'switch' || plan.status === 'invest') return describeSteps(plan.accounts).join('. ') + '.'
   if (plan.status === 'aligned') return 'Your Roth already matches. Nothing to trade.'
   return 'Open the app for the steps.'
 }

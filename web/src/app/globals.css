@@ -12,6 +12,7 @@
   --color-faint: var(--faint);
   --color-mint: var(--mint);
   --color-mint-ink: var(--mint-ink);
+  --color-cool: var(--cool);
   --color-act: var(--act);
   --color-act-ink: var(--act-ink);
   --color-bad: var(--bad);
@@ -29,6 +30,8 @@
   --faint: #5f6b65;
   --mint: #93f7cf;
   --mint-ink: #062a1d;
+  /* VOO / defensive side of the rule. Calm, not alarming: VOO is the safe position. */
+  --cool: #a9c8ff;
   --act: #f2c879;
   --act-ink: #2b1f05;
   --bad: #f28b82;
@@ -85,7 +88,13 @@ body {
   from { transform: translateX(var(--from, 0px)); }
   to { transform: translateX(var(--to, 0px)); }
 }
+@keyframes tilt-in {
+  from { transform: rotate(var(--from-rot, 0deg)); }
+  to { transform: rotate(0deg); }
+}
 .bubble { animation: settle 1.4s cubic-bezier(0.2, 0.9, 0.2, 1.15) both; }
+/* SVG transform-box defaults to the view box, so this is the vial's centre in viewBox units. */
+.tilt { transform-origin: 260px 88px; animation: tilt-in 1.4s cubic-bezier(0.2, 0.9, 0.2, 1.1) both; }
 @media (prefers-reduced-motion: reduce) {
-  .bubble { animation: none; }
+  .bubble, .tilt { animation: none; }
 }
