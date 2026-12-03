@@ -1,152 +1,50 @@
 # Rebalance
 
-A quantitative trading system for **SSO** deployment with:
-- MA200 regime filter (primary risk gate)
-- VIX z-score amplifier inside uptrend regime
-- Backtesting + live paper-trading orchestration scaffolds
+A private, read-only system that tells me when to switch the S&P money in my Roth IRA between
+**SSO** (2x S&P 500) and **VOO** (1x). It never trades; I place the trades myself.
 
-## Strategy Overview
+## The rule (Rule F)
 
-The system includes:
+- Hold **SSO** while SPY closes above its 200-day moving average.
+- Switch to **VOO** after SPY closes on the other side **5 days in a row** (and back the same way).
+- Never sit in cash: idle cash in the Roth goes into whichever fund the rule holds.
+- Only the Roth's S&P fund is managed. Other positions (QLD, SMH, ...) and other accounts are left alone.
 
-1. **Version 1 — Fixed Thresholds**: Linear allocation between full SSO and cash based on absolute VIX levels (buy below ~18, sell above ~25).
-2. **Version 2 — Adaptive Z-Score**: Rolling 252-day z-score of VIX adapts thresholds to changing volatility regimes.
-3. **Option B (validated live architecture)**:
-   - SPY vs MA200 determines uptrend/downtrend regime
-   - downtrend uses defensive fixed allocation
-   - uptrend uses VIX z-score ramp for fear amplification
+Code: `rebalance/strategy/trend_switch.py` (tests in `tests/test_trend_switch.py`).
 
-Both versions are combined with a **VIX term structure signal** (spot VIX / 3-month VIX):
-- **Backwardation** (ratio > 1.1): Boost position — acute fear, likely mean reverts
-- **Steep contango** (ratio < 0.9): Reduce position — persistent low fear
-
-## Project Structure
+## How it runs
 
 ```
-rebalance/
-├── data/          # Historical data fetching (yfinance)
-├── backtest/      # Backtesting engine, metrics, charts
-├── strategy/      # Regime logic and signal combination
-├── broker/        # Alpaca API integration
-├── alerts/        # Email/SMS notifications + webhook scaffold
-├── sentiment/     # Phase 4 GDELT sentiment scaffold
-├── dashboard/     # Streamlit & LLM sentiment scaffold
-├── config/        # YAML configuration
-└── main.py        # Entry point
+AWS Lambda (rebalance-v2)  --signed POST-->  Vercel app (rebalance.rohanmalla.com)  --Web Push-->  phone
+  after each close:                           stores the day in Supabase (schema rebalance),
+  signal from daily closes,                   works out the exact trades, sends calm pushes
+  read-only Robinhood positions
 ```
 
-## Setup
+- **`infrastructure/v2/`**: SAM stack `rebalance-v2`. A scheduled Lambda (Python 3.13, arm64 zip) computes the
+  signal, reads Robinhood through its MCP server with a read-only tool allowlist (`rebalance/sync/`), drops account
+  numbers, and POSTs an HMAC-signed report (`rebalance/v2/`). The Robinhood token lives only in Secrets Manager.
+- **`web/`**: Next.js PWA on Vercel. Password login, Today / History / Settings, Web Push. Deploys on push to `main`
+  (Vercel Root Directory is `web/`).
 
-### Requirements
-
-- Python 3.11+
-- See `requirements.txt` for dependencies
-
-### Installation
+## Common tasks
 
 ```bash
-cd /path/to/rebalance
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+# Deploy the AWS job (needs uv, AWS SAM CLI, and the `rebalance` AWS profile); --invoke runs it once
+infrastructure/v2/deploy.sh [--invoke]
+
+# Reconnect Robinhood when the app says so (opens a browser; callback on 127.0.0.1:8779)
+AWS_PROFILE=rebalance .venv/bin/python scripts/robinhood_login.py --to-aws rebalance/robinhood
+
+# Tests
+.venv/bin/python -m pytest -q
+cd web && npm test
 ```
 
-### Configuration
+## Research
 
-Edit `rebalance/config/config.yaml` to adjust:
-- VIX buy/sell thresholds
-- Z-score window and thresholds
-- Term structure ratios
-- Backtest parameters (capital, transaction costs, min holding period)
-- Walk-forward validation periods
-- Live trading Option B parameters (`live_trading.*`)
-- Alerts behavior (`alerts.*`)
+`scripts/` and `rebalance/{backtest,data,strategy,portfolio}` hold the backtests that led to Rule F
+(e.g. `scripts/strategy_v2_compare.py`). `rebalance/{broker,alerts,dashboard,sentiment}` and `main*.py` are
+earlier experiments (Alpaca paper trading, email alerts, Streamlit) and are not part of the live system.
 
-### Run Backtest (Phase 1)
-
-```bash
-python -m rebalance.main
-```
-
-Outputs:
-- `output/charts/` — strategy and walk-forward visualizations
-- `output/results/` — CSV metrics, equity curves, parameter sweep
-
-### Run Tests
-
-```bash
-pytest tests/ -v
-```
-
-### Run Live Paper Trading (Phase 2)
-
-```bash
-python -m rebalance.main_live
-```
-
-Default behavior:
-- runs weekdays at `09:31` ET
-- computes Option B live signal (`MA200 + VIX z-score`)
-- rebalances only when target/current delta exceeds `8%`
-- logs decisions to `output/logs/decisions.csv`
-
-### Run Optional TradingView Webhook Receiver
-
-```bash
-python -c "from rebalance.alerts.webhook import run_webhook_server; run_webhook_server()"
-```
-
-## Phase Roadmap
-
-| Phase | Status | Description |
-|-------|--------|-------------|
-| 1 | **Complete** | Backtester with parameter sweep & walk-forward validation |
-| 2 | Active | Alpaca paper trading at 9:31am ET daily |
-| 3 | Active | Email/SMS alerts & daily summary |
-| 4 | Scaffold | Streamlit dashboard & Claude/GDELT sentiment layer |
-
-## Environment Variables (Phase 2+)
-
-Copy `.env.example` to `.env` and fill in credentials:
-
-```bash
-ALPACA_API_KEY=your_key
-ALPACA_SECRET_KEY=your_secret
-ALPACA_BASE_URL=https://paper-api.alpaca.markets
-TWILIO_ACCOUNT_SID=...
-TWILIO_AUTH_TOKEN=...
-TWILIO_FROM_NUMBER=...
-TWILIO_TO_NUMBER=...
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=...
-SMTP_PASSWORD=...
-EMAIL_TO=alerts@example.com
-ANTHROPIC_API_KEY=...
-```
-
-### Alpaca Setup Steps
-
-1. Create an Alpaca paper trading account.
-2. Generate API key/secret in Alpaca dashboard.
-3. Copy `.env.example` to `.env` and set `ALPACA_*` values.
-4. Ensure `ALPACA_BASE_URL=https://paper-api.alpaca.markets`.
-5. Start live runner with `python -m rebalance.main_live`.
-
-### Alerts Setup
-
-- Enable email in `config.yaml`:
-  - `alerts.email_enabled: true`
-- Set `SMTP_*` and `EMAIL_TO` in `.env`.
-- Optional SMS:
-  - set `TWILIO_*` in `.env`
-  - set `alerts.twilio_enabled: true`
-
-### Phase 4 Status
-
-`rebalance/sentiment/` currently contains scaffolds only (`pass` methods).
-No production GDELT fetch or sentiment execution is wired into live trading yet.
-
-## Disclaimer
-
-This software is for educational and research purposes only. Past performance does not guarantee future results. Leveraged ETFs like SSO carry significant risk. Not financial advice.
+Not financial advice. Leveraged ETFs can lose a lot quickly.

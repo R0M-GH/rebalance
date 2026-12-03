@@ -1,7 +1,0 @@
-# Minimal deps for Lambda notify (no matplotlib/streamlit/alpaca)
-python-dotenv>=1.0.0
-yfinance>=0.2.36
-pandas>=2.1.0
-numpy>=1.26.0
-pyyaml>=6.0.1
-boto3>=1.34.0
