@@ -33,7 +33,9 @@ from mcp.shared.auth import (
 logger = logging.getLogger(__name__)
 
 MCP_URL = "https://agent.robinhood.com/mcp/trading"
-REDIRECT_URI = "http://127.0.0.1:8765/callback"
+# Loopback callback for the one-time login. Not 8765: xeon-dashboard listens there.
+REDIRECT_PORT = 8779
+REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 CLIENT_NAME = "rebalance-reader"
 
 # Everything else (orders, transfers, banking, watchlists) is refused before it leaves this process.
@@ -75,6 +77,18 @@ class _BaseStore:
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         blob = self._load()
         self._save({**blob, "client_info": client_info.model_dump(mode="json", exclude_none=True)})
+
+    def forget_client_unless(self, redirect_uri: str) -> bool:
+        """Drop a client registered for another redirect URI (and its tokens) so login re-registers.
+
+        Returns True if something was dropped.
+        """
+        blob = self._load()
+        registered = (blob.get("client_info") or {}).get("redirect_uris") or []
+        if not blob.get("client_info") or redirect_uri in registered:
+            return False
+        self._save({k: v for k, v in blob.items() if k not in {"client_info", "tokens"}})
+        return True
 
 
 class FileTokenStore(_BaseStore):
@@ -132,13 +146,14 @@ def build_oauth(
     *,
     redirect_handler: Callable[[str], Awaitable[None]] = _no_browser,
     callback_handler: Callable[[], Awaitable[AuthorizationCodeResult]] = _no_callback,
+    redirect_uri: str = REDIRECT_URI,
 ) -> OAuthClientProvider:
     """OAuth provider; unattended by default (raises ReauthRequired instead of prompting)."""
     return OAuthClientProvider(
         server_url=MCP_URL,
         client_metadata=OAuthClientMetadata(
             client_name=CLIENT_NAME,
-            redirect_uris=[AnyUrl(REDIRECT_URI)],
+            redirect_uris=[AnyUrl(redirect_uri)],
             grant_types=["authorization_code", "refresh_token"],
             response_types=["code"],
             token_endpoint_auth_method="none",

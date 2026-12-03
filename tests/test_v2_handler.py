@@ -64,3 +64,22 @@ def test_success_returns_holdings(monkeypatch, secret):
 
     monkeypatch.setattr(handler, "_read_robinhood", ok)
     assert handler.read_holdings() == ({"source": "robinhood", "accounts": []}, None)
+
+
+def test_login_store_forgets_client_registered_for_another_port(tmp_path):
+    from rebalance.sync.robinhood_mcp import FileTokenStore
+
+    store = FileTokenStore(tmp_path / "rh.json")
+    store._save({"client_info": {"client_id": "x", "redirect_uris": ["http://127.0.0.1:8765/callback"]}, "tokens": {"a": 1}})
+    assert store.forget_client_unless("http://127.0.0.1:8779/callback") is True
+    assert store.dump() == {}
+
+
+def test_login_store_keeps_matching_client(tmp_path):
+    from rebalance.sync.robinhood_mcp import FileTokenStore
+
+    blob = {"client_info": {"client_id": "x", "redirect_uris": ["http://127.0.0.1:8779/callback"]}, "tokens": {"a": 1}}
+    store = FileTokenStore(tmp_path / "rh.json")
+    store._save(blob)
+    assert store.forget_client_unless("http://127.0.0.1:8779/callback") is False
+    assert store.dump() == blob

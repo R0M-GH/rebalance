@@ -28,6 +28,7 @@ from mcp.shared.auth import AuthorizationCodeResult  # noqa: E402
 
 from rebalance.sync.robinhood_mcp import (  # noqa: E402
     READ_TOOLS,
+    REDIRECT_PORT,
     FileTokenStore,
     build_oauth,
     with_session,
@@ -59,11 +60,23 @@ async def _open(url: str) -> None:
     webbrowser.open(url)
 
 
+def _bind(port: int) -> HTTPServer:
+    try:
+        return HTTPServer(("127.0.0.1", port), _Callback)
+    except OSError as exc:
+        raise SystemExit(f"Port {port} is in use ({exc.strerror}). Re-run with --port <free port>.") from exc
+
+
+_server: HTTPServer | None = None
+
+
 async def _wait() -> AuthorizationCodeResult:
-    server = HTTPServer(("127.0.0.1", 8765), _Callback)
+    assert _server is not None
+    server = _server
     threading.Thread(target=server.serve_forever, daemon=True).start()
     await asyncio.get_running_loop().run_in_executor(None, _Callback.done.wait, 600)
     server.shutdown()
+    server.server_close()
     r = _Callback.result
     if "code" not in r:
         raise SystemExit(f"login failed: {r.get('error_description') or r.get('error') or r}")
@@ -97,10 +110,18 @@ async def main() -> None:
     ap.add_argument("--store", type=Path, default=DEFAULT_STORE)
     ap.add_argument("--probe", action="store_true")
     ap.add_argument("--to-aws", metavar="SECRET_ID")
+    ap.add_argument("--port", type=int, default=REDIRECT_PORT, help="loopback port for the login callback")
     args = ap.parse_args()
 
+    # Bind before opening the browser so a busy port fails fast, not after you log in.
+    global _server
+    _server = _bind(args.port)
+    redirect_uri = f"http://127.0.0.1:{args.port}/callback"
+
     store = FileTokenStore(args.store)
-    oauth = build_oauth(store, redirect_handler=_open, callback_handler=_wait)
+    if store.forget_client_unless(redirect_uri):
+        print("Saved Robinhood registration used another callback port; registering again.")
+    oauth = build_oauth(store, redirect_handler=_open, callback_handler=_wait, redirect_uri=redirect_uri)
 
     async def run(session):  # type: ignore[no-untyped-def]
         if args.probe:
