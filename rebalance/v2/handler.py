@@ -20,7 +20,7 @@ from rebalance.strategy.trend_switch import (
     compute_trend_state,
     recent_flips,
 )
-from rebalance.v2.holdings import account_ref, build_account, list_accounts
+from rebalance.v2.holdings import account_ref, build_account, is_active, list_accounts, with_unique_names
 from rebalance.v2.ingest import post_payload
 from rebalance.v2.market import completed_closes, fetch_closes
 
@@ -45,11 +45,14 @@ async def _read_robinhood(secret_id: str) -> dict[str, Any]:
 
     async def read(session):  # type: ignore[no-untyped-def]
         accounts = []
-        for acct in list_accounts(await session.call("get_accounts")):
+        for acct in filter(is_active, list_accounts(await session.call("get_accounts"))):
             ref = account_ref(acct)
-            args = {"account_number": ref} if ref else {}
-            accounts.append(build_account(acct, await session.call("get_equity_positions", args)))
-        return accounts
+            if not ref:
+                continue
+            positions = await session.call("get_equity_positions", {"account_number": ref})
+            portfolio = await session.call("get_portfolio", {"account_number": ref})
+            accounts.append(build_account(acct, positions, portfolio))
+        return with_unique_names(accounts)
 
     accounts = await with_session(build_oauth(SecretsManagerTokenStore(secret_id)), read)
     return {"source": "robinhood", "synced_at": datetime.now(timezone.utc).isoformat(), "accounts": accounts}

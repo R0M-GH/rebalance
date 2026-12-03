@@ -75,3 +75,47 @@ def test_account_numbers_never_in_output() -> None:
 
 def test_positions_skip_empty_and_zero() -> None:
     assert normalize_positions([{"symbol": "X", "quantity": "0"}, {"quantity": "3"}, "junk"]) == []
+
+
+# Shapes as returned by Robinhood's MCP server (2026-12-03), with made-up numbers.
+LIVE_ACCOUNTS = {
+    "data": {
+        "accounts": [
+            {"account_number": "5QR11111", "type": "margin", "brokerage_account_type": "individual", "agentic_allowed": False},
+            {"account_number": "5QR22222", "type": "limited_margin", "brokerage_account_type": "ira_roth", "agentic_allowed": False},
+            {"account_number": "5QR33333", "type": "limited_margin", "brokerage_account_type": "ira_roth", "agentic_allowed": False},
+            {"account_number": "5QR44444", "type": "limited_margin", "brokerage_account_type": "individual", "agentic_allowed": True},
+            {"account_number": "5QR55555", "brokerage_account_type": "ira_traditional", "deactivated": True},
+        ]
+    },
+    "guide": "...",
+}
+
+
+def test_live_account_shape_is_unwrapped_and_labelled() -> None:
+    from rebalance.v2.holdings import is_active, list_accounts
+
+    accounts = [a for a in list_accounts(LIVE_ACCOUNTS) if is_active(a)]
+    assert [account_label(a) for a in accounts] == [
+        ("Individual", "individual"),
+        ("Roth IRA", "roth"),
+        ("Roth IRA", "roth"),
+        ("Agentic", "agentic"),
+    ]
+
+
+def test_live_positions_and_portfolio_cash() -> None:
+    positions = {"data": {"positions": [{"symbol": "SSO", "quantity": "12.5", "type": "long"}, {"symbol": "QLD", "quantity": "3"}]}}
+    portfolio = {"data": {"total_value": "999", "cash": "42.10", "buying_power": {"buying_power": "42.10"}}}
+    out = build_account(LIVE_ACCOUNTS["data"]["accounts"][1], positions, portfolio)
+    assert out["name"] == "Roth IRA" and out["kind"] == "roth"
+    assert out["cash_usd"] == 42.10
+    assert [(p["ticker"], p["shares"]) for p in out["positions"]] == [("SSO", 12.5), ("QLD", 3.0)]
+    assert "5QR22222" not in repr(out)
+
+
+def test_duplicate_account_names_get_numbered() -> None:
+    from rebalance.v2.holdings import with_unique_names
+
+    accounts = [{"name": "Roth IRA"}, {"name": "Individual"}, {"name": "Roth IRA"}]
+    assert [a["name"] for a in with_unique_names(accounts)] == ["Roth IRA", "Individual", "Roth IRA 2"]
