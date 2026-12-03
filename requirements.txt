@@ -1,0 +1,24 @@
+# Rebalance dependencies
+python-dotenv>=1.0.0
+yfinance>=0.2.36
+pandas>=2.1.0
+numpy>=1.26.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+scipy>=1.11.0
+pyyaml>=6.0.1
+
+# Phase 2 — live trading
+alpaca-trade-api>=3.0.0
+schedule>=1.2.0
+
+# Phase 3 — alerts
+twilio>=8.10.0
+flask>=3.0.0
+
+# Phase 4 — dashboard & LLM (scaffold)
+streamlit>=1.29.0
+anthropic>=0.18.0
+
+# Development
+pytest>=7.4.0

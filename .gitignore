@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Data cache & outputs
+data/cache/
+output/
+
+# Environment
+.env
+
+# IDE
+.idea/
+.vscode/
+
+# Personal data (real positions) and build output
+my_positions.yaml
+.aws-sam/

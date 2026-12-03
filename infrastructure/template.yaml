@@ -1,0 +1,288 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Rebalance notify Lambda (4x daily) + S3 dashboard
+
+Parameters:
+  QldValueUsd:
+    Type: String
+    Default: "0"
+    NoEcho: true
+  TotalRothValueUsd:
+    Type: String
+    Default: "24200"
+    NoEcho: true
+  SmtpHost:
+    Type: String
+    Default: smtp.gmail.com
+  SmtpPort:
+    Type: String
+    Default: "587"
+  SmtpUser:
+    Type: String
+    NoEcho: true
+  SmtpPassword:
+    Type: String
+    NoEcho: true
+  EmailTo:
+    Type: String
+    Description: Recipient email address
+  UpdateToken:
+    Type: String
+    NoEcho: true
+    Description: Secret token for dashboard position updates (save this!)
+  DashboardPasswordHash:
+    Type: String
+    NoEcho: true
+    Description: SHA-256 hex hash of the dashboard password (computed by deploy.sh)
+
+Resources:
+  PortfolioTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  NotifyBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  NotifyBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref NotifyBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${NotifyBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${DashboardDistribution}"
+
+  NotifyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Architectures:
+        - arm64
+      MemorySize: 512
+      Timeout: 120
+      Environment:
+        Variables:
+          NOTIFY_BUCKET: !Ref NotifyBucket
+          NOTIFY_PREFIX: ""
+          PORTFOLIO_TABLE: !Ref PortfolioTable
+          UPDATE_TOKEN: !Ref UpdateToken
+          QLD_VALUE_USD: !Ref QldValueUsd
+          TOTAL_ROTH_VALUE_USD: !Ref TotalRothValueUsd
+          SMTP_HOST: !Ref SmtpHost
+          SMTP_PORT: !Ref SmtpPort
+          SMTP_USER: !Ref SmtpUser
+          SMTP_PASSWORD: !Ref SmtpPassword
+          EMAIL_TO: !Ref EmailTo
+          DASHBOARD_URL: !Sub "https://${DashboardDistribution.DomainName}"
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref NotifyBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PortfolioTable
+        - Statement:
+            - Effect: Allow
+              Action: lambda:GetFunctionUrlConfig
+              Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-*"
+      Events:
+        MorningET:
+          Type: Schedule
+          Properties:
+            Schedule: cron(35 13 ? * MON-FRI *)
+            Description: ~9:35 AM ET (EDT) weekday open - daily brief (always emails)
+            Input: '{"force_email": true}'
+        MiddayET:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 16 ? * MON-FRI *)
+            Description: ~12:00 PM ET (EDT)
+        AfternoonET:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 19 ? * MON-FRI *)
+            Description: ~3:00 PM ET (EDT)
+        CloseET:
+          Type: Schedule
+          Properties:
+            Schedule: cron(30 20 ? * MON-FRI *)
+            Description: ~4:30 PM ET (EDT)
+    Metadata:
+      Dockerfile: infrastructure/Dockerfile
+      DockerContext: ..
+      DockerTag: rebalance-notify
+
+  NotifyFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt NotifyFunction.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - POST
+        AllowHeaders:
+          - Content-Type
+          - X-Update-Token
+
+  NotifyFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref NotifyFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  DashboardOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  DashboardAuthFunction:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub "${AWS::StackName}-login-gate"
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Custom login page + cookie gate for the dashboard
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        var crypto = require('crypto');
+        var EXPECTED = "${DashboardPasswordHash}";
+        var COOKIE_NAME = "rb_auth";
+        var COOKIE_VALUE = crypto.createHash('sha256').update(EXPECTED + ":rb-v1").digest('hex');
+
+        function loginPage() {
+          var b = "<!doctype html><html><head><meta charset=utf-8>"
+            + "<meta name=viewport content='width=device-width,initial-scale=1'>"
+            + "<title>Rebalance &middot; Login</title>"
+            + "<link rel=icon href=/favicon.svg type=image/svg+xml>"
+            + "<style>"
+            + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#080c14;color:#e8edf7;font-family:system-ui,-apple-system,sans-serif}"
+            + ".box{background:#121a2b;border:1px solid #243049;border-radius:16px;padding:32px;width:300px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.4)}"
+            + "h1{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:#7b8ba8;margin:0 0 4px}"
+            + ".b{font-size:1.5rem;font-weight:700;letter-spacing:-.02em;margin-bottom:22px}"
+            + "input{width:100%;box-sizing:border-box;padding:11px;border-radius:8px;border:1px solid #243049;background:#080c14;color:#e8edf7;margin-bottom:12px;font-size:1rem}"
+            + "button{width:100%;padding:11px;border:none;border-radius:8px;background:linear-gradient(135deg,#0ea5e9,#38bdf8);color:#041018;font-weight:700;font-size:1rem;cursor:pointer}"
+            + ".err{color:#f87171;font-size:.8rem;min-height:1.1em;margin-bottom:8px}</style></head>"
+            + "<body><form class=box id=f>"
+            + "<h1>Rebalance</h1><div class=b>Command Center</div>"
+            + "<div class=err id=e></div>"
+            + "<input type=password id=pw placeholder=Password autofocus autocomplete=current-password>"
+            + "<button type=submit>Unlock</button></form><script>"
+            + "function hx(s){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(function(b){return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')})}"
+            + "document.getElementById('f').addEventListener('submit',function(ev){ev.preventDefault();var e=document.getElementById('e');e.textContent='';hx(document.getElementById('pw').value).then(function(h){return fetch('/?h='+h)}).then(function(r){if(r.redirected){location.href='/'}else{e.textContent='Wrong password'}}).catch(function(){e.textContent='Network error'})});"
+            + "</script></body></html>";
+          return {
+            statusCode: 200,
+            statusDescription: "OK",
+            headers: {
+              "content-type": { value: "text/html; charset=UTF-8" },
+              "cache-control": { value: "no-store" }
+            },
+            body: b
+          };
+        }
+
+        function handler(event) {
+          var request = event.request;
+          if (request.uri === "/favicon.svg" || request.uri === "/favicon.ico") {
+            return request;
+          }
+          var cookies = request.cookies || {};
+          if (cookies[COOKIE_NAME] && cookies[COOKIE_NAME].value === COOKIE_VALUE) {
+            return request;
+          }
+          var qs = request.querystring || {};
+          if (qs.h && qs.h.value === EXPECTED) {
+            return {
+              statusCode: 302,
+              statusDescription: "Found",
+              headers: {
+                "location": { value: "/" }
+              },
+              cookies: {
+                "rb_auth": {
+                  value: COOKIE_VALUE,
+                  attributes: "Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=7776000"
+                }
+              }
+            };
+          }
+          return loginPage();
+        }
+
+  DashboardDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Rebalance dashboard (private S3 + basic auth)
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: S3Origin
+            DomainName: !GetAtt NotifyBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt DashboardOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          # Managed-CachingDisabled: always fetch fresh JSON (app cache-busts with ?ts)
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt DashboardAuthFunction.FunctionMetadata.FunctionARN
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+
+Outputs:
+  DashboardUrl:
+    Description: Open this URL for live signal UI (HTTP basic auth required)
+    Value: !Sub "https://${DashboardDistribution.DomainName}"
+  UpdateUrl:
+    Description: POST positions here from dashboard (requires UpdateToken)
+    Value: !GetAtt NotifyFunctionUrl.FunctionUrl
+  NotifyBucketName:
+    Value: !Ref NotifyBucket
+  NotifyFunctionArn:
+    Value: !GetAtt NotifyFunction.Arn
+  DistributionId:
+    Description: CloudFront distribution ID (for cache invalidation)
+    Value: !Ref DashboardDistribution

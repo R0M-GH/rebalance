@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+/* Rebalance: the icon's palette. Dark glass, cream, one mint accent.
+   Amber means "do something", and only that. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-hairline: var(--hairline);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-mint: var(--mint);
+  --color-mint-ink: var(--mint-ink);
+  --color-act: var(--act);
+  --color-act-ink: var(--act-ink);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --bg: #0a0e0d;
+  --surface-1: #101614;
+  --surface-2: #161e1b;
+  --hairline: #222c28;
+  --fg: #f3eee4;
+  --muted: #9aa59f;
+  --faint: #5f6b65;
+  --mint: #93f7cf;
+  --mint-ink: #062a1d;
+  --act: #f2c879;
+  --act-ink: #2b1f05;
+  --bad: #f28b82;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+  font-feature-settings: "ss01", "tnum";
+}
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+}
+
+.label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 600;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.55; }
+.btn-primary { background: var(--mint); color: var(--mint-ink); border-color: transparent; }
+.btn-quiet { background: transparent; color: var(--muted); }
+
+@keyframes settle {
+  from { transform: translateX(var(--from, 0px)); }
+  to { transform: translateX(var(--to, 0px)); }
+}
+.bubble { animation: settle 1.4s cubic-bezier(0.2, 0.9, 0.2, 1.15) both; }
+@media (prefers-reduced-motion: reduce) {
+  .bubble { animation: none; }
+}

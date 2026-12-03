@@ -1,0 +1,122 @@
+import type { Signal } from '@/lib/ingest/schema'
+import { describeSteps, type Plan } from '@/lib/plan'
+
+/**
+ * Which pushes an ingest (or the watchdog) should send. Pure: the caller claims each
+ * `key` in rebalance.notifications before sending, so the same event never pings twice.
+ *
+ * Calm by design: one push per flip, one heads-up per run toward a flip, one reminder if a
+ * switch is still undone the next day, and weekly nags for broken plumbing. Nothing else.
+ */
+
+export type Notice = { key: string; kind: NoticeKind; title: string; body: string; url: string }
+export type NoticeKind = 'flip' | 'heads_up' | 'reminder' | 'reauth' | 'sync_failed' | 'stale' | 'test'
+
+export type SyncError = 'not_configured' | 'reauth_required' | 'sync_failed' | null
+
+export type DecideInput = {
+  signal: Signal
+  /** The stored signal for the previous market day, if any. */
+  previous: Pick<Signal, 'as_of' | 'risk_on'> | null
+  plan: Plan
+  syncError: SyncError
+  lastSyncOkAt: Date | null
+  now: Date
+}
+
+/** Heads-up once the rule is this many closes from flipping. */
+export const HEADS_UP_REMAINING = 2
+export const SYNC_FAILED_GRACE_HOURS = 48
+const DAY_MS = 86_400_000
+
+const name = (ticker: string) => (ticker === 'SSO' ? 'SSO (2x)' : ticker === 'VOO' ? 'VOO (1x)' : ticker)
+
+/** Same bucket for 7 days, so plumbing problems nag weekly, not daily. */
+export function weekBucket(now: Date): number {
+  return Math.floor(now.getTime() / (7 * DAY_MS))
+}
+
+function planLines(plan: Plan): string {
+  if (plan.status === 'switch') return describeSteps(plan.accounts).join('. ') + '.'
+  if (plan.status === 'aligned') return 'Your Roth already matches. Nothing to trade.'
+  return 'Open the app for the steps.'
+}
+
+export function decide(input: DecideInput): Notice[] {
+  const { signal, previous, plan, syncError, lastSyncOkAt, now } = input
+  const out: Notice[] = []
+  const flipped = previous != null && previous.as_of < signal.as_of && previous.risk_on !== signal.risk_on
+
+  if (flipped) {
+    const why = signal.risk_on
+      ? `The S&P closed above its 200-day average ${signal.confirm_days} days in a row.`
+      : `The S&P closed below its 200-day average ${signal.confirm_days} days in a row.`
+    out.push({
+      key: `flip:${signal.as_of}`,
+      kind: 'flip',
+      title: `Switch to ${name(signal.hold_ticker)}`,
+      body: `${why} ${planLines(plan)}`,
+      url: '/',
+    })
+  } else if (plan.status === 'switch' && signal.last_flip_date && signal.last_flip_date < signal.as_of) {
+    out.push({
+      key: `reminder:${signal.last_flip_date}`,
+      kind: 'reminder',
+      title: `Still to do: switch to ${name(signal.hold_ticker)}`,
+      body: planLines(plan),
+      url: '/',
+    })
+  }
+
+  const remaining = signal.confirm_days - signal.pending_days
+  if (!flipped && signal.pending_days > 0 && remaining === HEADS_UP_REMAINING) {
+    const other = signal.risk_on ? 'VOO (1x)' : 'SSO (2x)'
+    const side = signal.risk_on ? 'below' : 'above'
+    out.push({
+      key: `heads_up:${signal.as_of}`,
+      kind: 'heads_up',
+      title: 'Heads-up, nothing to do yet',
+      body: `${signal.pending_days} of ${signal.confirm_days} closes ${side} the 200-day. ${remaining} more and the plan moves to ${other}.`,
+      url: '/',
+    })
+  }
+
+  if (syncError === 'reauth_required') {
+    out.push({
+      key: `reauth:${weekBucket(now)}`,
+      kind: 'reauth',
+      title: 'Reconnect Robinhood',
+      body: 'The read-only connection expired, so holdings are stale. Run the login script on your laptop. Signals still work.',
+      url: '/settings',
+    })
+  } else if (syncError === 'sync_failed') {
+    const okAgo = lastSyncOkAt ? now.getTime() - lastSyncOkAt.getTime() : Infinity
+    if (okAgo > SYNC_FAILED_GRACE_HOURS * 3_600_000) {
+      out.push({
+        key: `sync_failed:${weekBucket(now)}`,
+        kind: 'sync_failed',
+        title: 'Holdings sync is failing',
+        body: 'Robinhood positions have not synced for 2+ days. Signals still work; check the AWS logs.',
+        url: '/settings',
+      })
+    }
+  }
+  return out
+}
+
+/** Watchdog: the AWS job posts every weekday after the close. */
+export const STALE_AFTER_HOURS = 12
+
+export function staleNotice(lastIngestAt: Date | null, now: Date, etDate: string, etWeekday: number): Notice | null {
+  const isWeekday = etWeekday >= 1 && etWeekday <= 5
+  if (!isWeekday) return null
+  const age = lastIngestAt ? now.getTime() - lastIngestAt.getTime() : Infinity
+  if (age <= STALE_AFTER_HOURS * 3_600_000) return null
+  return {
+    key: `stale:${etDate}`,
+    kind: 'stale',
+    title: 'No signal today',
+    body: "The AWS job didn't report after the close. Today's signal may be missing; check the Lambda.",
+    url: '/settings',
+  }
+}

@@ -1,0 +1,137 @@
+# Backtest parameters
+backtest:
+  start_date: "2010-01-01"
+  end_date: null  # null = today
+  initial_capital: 10000.0
+  transaction_cost_pct: 0.001  # 0.1% per trade
+  min_holding_days: 3
+
+# Data tickers (sso/spy used by Phase 1 V1/V2 backtest)
+data:
+  vix_ticker: "^VIX"
+  vix3m_ticker: "^VIX3M"
+  sso_ticker: "SSO"
+  spy_ticker: "SPY"
+  cache_dir: "data/cache"
+  positions_file: "my_positions.yaml"
+
+# Version 1 — fixed VIX thresholds
+strategy_fixed:
+  default_buy_threshold: 18
+  default_sell_threshold: 25
+  sweep_buy_range: [15, 16, 17, 18, 19, 20]
+  sweep_sell_range: [22, 23, 24, 25, 26, 27, 28, 29, 30]
+  min_threshold_gap: 3
+
+# Version 2 — adaptive z-score thresholds
+strategy_adaptive:
+  zscore_window: 252
+  zscore_buy_threshold: -0.5
+  zscore_sell_threshold: 1.0
+  zscore_scale_divisor: 1.5
+  sweep_buy_zscore: [-1.0, -0.75, -0.5, -0.25, 0.0]
+  sweep_sell_zscore: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+# Defensive market signals (200MA, drawdown, VIX z-score)
+defensive_signals:
+  ma_window: 200
+  drawdown_threshold: -0.10
+  vix_zscore_threshold: 1.0
+  caution_signals: 1       # 1 signal → cut SSO, add SPY
+  defensive_signals: 2     # 2+ signals → SSO off, SPY + cash
+  defensive_spy_weight: 0.5
+  defensive_cash_weight: 0.5
+  caution_sso_multiplier: 0.5
+
+# VIX term structure signal
+term_structure:
+  backwardation_ratio: 1.1
+  contango_ratio: 0.9
+  backwardation_multiplier: 1.2
+  contango_multiplier: 0.8
+  neutral_multiplier: 1.0
+
+# Trend filter overlay on top of VIX targets
+trend_filter:
+  enabled: true
+  ma_window: 200
+  below_ma_multiplier: 0.5
+
+# Walk-forward validation periods
+walk_forward:
+  period_1:
+    train_start: "2010-01-01"
+    train_end: "2018-12-31"
+    test_start: "2019-01-01"
+    test_end: "2022-12-31"
+  period_2:
+    train_start: "2010-01-01"
+    train_end: "2022-12-31"
+    test_start: "2023-01-01"
+    test_end: null
+
+# Phase 2 — live notify / manual sleeve (Option B on QQQ gate, QLD sleeve)
+live_trading:
+  schedule_time: "09:31"
+  timezone: "America/New_York"
+  position_change_threshold: 0.08
+  decisions_log: "output/logs/decisions.csv"
+  sleeve_ticker: "QLD"
+  gate_ticker: "QQQ"
+  sleeve_weight: 0.25
+  downtrend_weight: 0.30
+  uptrend_normal: 0.85
+  vix_amplifier_max: 1.35
+  ma_window: 200
+  vix_zscore_window: 252
+  z_buy: -0.5
+  z_sell: 1.0
+
+# Target portfolio allocation (Roth + future accounts)
+portfolio:
+  targets:
+    QQQM: 0.30
+    SMH: 0.20
+    FSPGX: 0.15
+    QLD: 0.25   # static target; live signal may adjust via sleeve_weight × target_qld_pct
+    CASH: 0.10
+  rebalance_band_pct: 0.02   # flag drift above 2%
+  benchmark_ticker: QQQM
+  default_paycheck_usd: 2400
+  ticker_aliases:
+    FXAIX: FSPGX
+    FSKAX: FSPGX
+    SPAXX: CASH
+    FDRXX: CASH
+    FCASH: CASH
+  sleeve_rollup:
+    SSO: QLD
+    SPAXX: CASH
+    FCASH: CASH
+  # Tier 3 — Plaid (set credentials in .env; integration scaffold)
+  plaid_enabled: false
+
+# Phase 3 — alerts (scaffold)
+alerts:
+  twilio_enabled: false
+  email_enabled: true
+  daily_summary_time: "16:30"
+  portfolio_drop_alert_pct: 0.05
+  max_regime_switches_per_week: 3
+
+# Notify pipeline (CLI + AWS Lambda dashboard)
+notify:
+  email_on_change_only: true
+  local_publish_dir: "output/notify"
+  s3_bucket: null
+  s3_prefix: ""
+
+# Output paths
+output:
+  charts_dir: "output/charts"
+  results_dir: "output/results"
+  log_dir: "output/logs"
+
+# Risk-free rate for Sharpe/Sortino (annualized)
+metrics:
+  risk_free_rate: 0.02

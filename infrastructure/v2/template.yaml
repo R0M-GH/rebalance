@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Rebalance v2 - private job: after each close, compute the SSO/VOO signal, read Robinhood
+  positions (read-only allowlist), and POST a signed report to the web app. No public endpoint.
+
+Parameters:
+  IngestUrl:
+    Type: String
+    Default: https://rebalance.rohanmalla.com/api/ingest
+    AllowedPattern: "^https://.+"
+
+Resources:
+  # HMAC key shared with Vercel (INGEST_SECRET). Generated here; never typed by hand.
+  IngestSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: rebalance/ingest
+      Description: HMAC key the Lambda signs reports with (same value as Vercel INGEST_SECRET)
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # Robinhood OAuth tokens. Filled by: python scripts/robinhood_login.py --to-aws rebalance/robinhood
+  RobinhoodSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: rebalance/robinhood
+      Description: Robinhood MCP OAuth token blob (rotated by the Lambda on refresh)
+      SecretString: "{}"
+
+  SignalLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/rebalance-v2-signal
+      RetentionInDays: 30
+
+  SignalFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: SignalLogs
+    Properties:
+      FunctionName: rebalance-v2-signal
+      PackageType: Image
+      Architectures: [arm64]
+      MemorySize: 1024
+      Timeout: 180
+      Environment:
+        Variables:
+          INGEST_URL: !Ref IngestUrl
+          INGEST_SECRET_ARN: !Ref IngestSecret
+          ROBINHOOD_SECRET_ARN: !Ref RobinhoodSecret
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: [!Ref IngestSecret, !Ref RobinhoodSecret]
+            # Only the Robinhood blob is writable (refresh-token rotation).
+            - Effect: Allow
+              Action: secretsmanager:PutSecretValue
+              Resource: !Ref RobinhoodSecret
+      Events:
+        # 21:30 UTC = 4:30 PM EST / 5:30 PM EDT, after the 4:15 PM ET settle cutoff either way.
+        AfterClose:
+          Type: Schedule
+          Properties:
+            Schedule: cron(30 21 ? * MON-FRI *)
+        # Same-day retry. Re-sends dedupe by notification key, so it never double-pings.
+        Retry:
+          Type: Schedule
+          Properties:
+            Schedule: cron(30 23 ? * MON-FRI *)
+    Metadata:
+      Dockerfile: infrastructure/v2/Dockerfile
+      DockerContext: ../..
+      DockerTag: rebalance-v2
+
+Outputs:
+  FunctionName:
+    Value: !Ref SignalFunction
+  IngestSecretArn:
+    Value: !Ref IngestSecret
+  RobinhoodSecretArn:
+    Value: !Ref RobinhoodSecret

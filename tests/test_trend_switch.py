@@ -1,0 +1,111 @@
+"""Tests for the SSO/VOO trend switch rule."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from rebalance.strategy.trend_switch import compute_trend_state, confirm_gate
+
+MA = 20  # short window keeps fixtures readable; logic is window-agnostic
+
+
+def _series(values: list[float]) -> pd.Series:
+    return pd.Series(values, index=pd.bdate_range("2024-01-01", periods=len(values)), dtype=float)
+
+
+def _flat_then(tail: list[float], base: float = 100.0) -> pd.Series:
+    return _series([base] * MA + tail)
+
+
+def test_starts_risk_on_in_steady_uptrend() -> None:
+    closes = _series(list(np.linspace(100, 150, 60)))
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.risk_on is True
+    assert state.hold_ticker == "SSO"
+    assert state.pending_days == 0
+    assert state.spy_vs_ma_pct > 0
+
+
+def test_four_closes_below_does_not_flip() -> None:
+    closes = _flat_then([101] * 5 + [90] * 4)
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.risk_on is True
+    assert state.pending_days == 4
+
+
+def test_fifth_close_below_flips_to_unlevered() -> None:
+    closes = _flat_then([101] * 5 + [90] * 5)
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.risk_on is False
+    assert state.hold_ticker == "VOO"
+    assert state.pending_days == 0
+    assert state.last_flip_date == str(closes.index[-1].date())
+
+
+def test_a_close_back_above_resets_the_count() -> None:
+    closes = _flat_then([101] * 5 + [90] * 4 + [120] + [90] * 4)
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.risk_on is True
+    assert state.pending_days == 4
+
+
+def test_flips_back_on_after_five_closes_above() -> None:
+    closes = _flat_then([101] * 5 + [80] * 8 + [130] * 5)
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.risk_on is True
+    assert state.hold_ticker == "SSO"
+
+
+def test_close_equal_to_ma_counts_as_below() -> None:
+    # Strictly-above is the uptrend condition, matching the backtest.
+    closes = _series([100.0] * (MA + 10))
+    gate = confirm_gate(closes, ma_window=MA)
+    assert gate["risk_on"].iloc[-1] == 0.0
+
+
+def test_matches_backtest_reference_on_random_walk() -> None:
+    # Same state machine as scripts/aggressive_compare.py::confirm_gate.
+    rng = np.random.default_rng(7)
+    closes = _series(list(100 * np.exp(np.cumsum(rng.normal(0, 0.02, 800)))))
+    ours = confirm_gate(closes, ma_window=MA)["risk_on"]
+
+    ma = closes.rolling(MA).mean()
+    ref, on, run = [], True, 0
+    for p, m in zip(closes, ma):
+        if np.isnan(m):
+            ref.append(np.nan)
+            continue
+        if (p > m) != on:
+            run += 1
+            if run >= 5:
+                on, run = not on, 0
+        else:
+            run = 0
+        ref.append(1.0 if on else 0.0)
+    pd.testing.assert_series_equal(ours, pd.Series(ref, index=closes.index), check_names=False)
+
+
+def test_too_little_history_is_an_error() -> None:
+    with pytest.raises(ValueError, match="need at least"):
+        compute_trend_state(_series([100.0] * 10), ma_window=MA)
+
+
+def test_nan_closes_are_ignored() -> None:
+    closes = _series(list(np.linspace(100, 150, 60)))
+    closes.iloc[10] = np.nan
+    assert compute_trend_state(closes, ma_window=MA).risk_on is True
+
+
+def test_recent_flips_reports_moves_since_each_flip() -> None:
+    from rebalance.strategy.trend_switch import recent_flips
+
+    closes = _flat_then([101] * 5 + [80] * 8 + [130] * 8)
+    prices = pd.DataFrame({"SSO": np.linspace(10, 20, len(closes)), "VOO": 50.0}, index=closes.index)
+    flips = recent_flips(closes, prices, ma_window=MA)
+    assert [f["to"] for f in flips] == ["SSO", "VOO"]  # newest first
+    assert flips[0]["until"] is None
+    assert flips[1]["until"] == flips[0]["date"]
+    assert flips[0]["sso_pct"] > 0
+    assert flips[0]["voo_pct"] == 0

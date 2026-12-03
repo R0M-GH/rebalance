@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#161E1B"/><stop offset="1" stop-color="#090C0B"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#7CF0C0" stop-opacity=".10"/><stop offset="1" stop-color="#7CF0C0" stop-opacity="0"/></radialGradient>
+<linearGradient id="cream" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F3EB"/><stop offset="1" stop-color="#D8D1C3"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050807"/><stop offset=".55" stop-color="#0D1513"/><stop offset="1" stop-color="#16231F"/></linearGradient>
+<radialGradient id="bub" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#E4FFF4"/><stop offset=".35" stop-color="#93F7CF"/><stop offset="1" stop-color="#36BE89"/></radialGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000" flood-opacity=".5"/></filter>
+<filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>
+<rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+<rect width="1024" height="1024" rx="224" fill="url(#glow)"/>
+<rect x="3" y="3" width="1018" height="1018" rx="221" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="6"/>
+<g transform="translate(512 512) scale(1) translate(-512 -512)"><g filter="url(#sh)">
+<rect x="128" y="360" width="768" height="304" rx="152" fill="url(#cream)"/>
+<rect x="162" y="394" width="700" height="236" rx="118" fill="url(#glass)"/>
+<rect x="162" y="394" width="700" height="236" rx="118" fill="#93F7CF" fill-opacity=".05"/>
+<line x1="304.3" y1="441.2" x2="304.3" y2="582.8" stroke="#8E9A94" stroke-width="20.1" stroke-linecap="round"/><line x1="719.7" y1="441.2" x2="719.7" y2="582.8" stroke="#8E9A94" stroke-width="20.1" stroke-linecap="round"/>
+<ellipse cx="512" cy="502.6" rx="182.9" ry="109" fill="#93F7CF" opacity=".35" filter="url(#blur)"/>
+<ellipse cx="512" cy="502.6" rx="146.3" ry="77.9" fill="url(#bub)"/>
+<ellipse cx="465.2" cy="469.9" rx="52.7" ry="15.6" fill="#fff" fill-opacity=".7"/>
+<line x1="280" y1="431.8" x2="744" y2="431.8" stroke="#fff" stroke-opacity=".10" stroke-width="14.2" stroke-linecap="round"/>
+<rect x="162" y="394" width="700" height="236" rx="118" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="6"/>
+</g></g>
+</svg>

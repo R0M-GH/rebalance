@@ -1,0 +1,63 @@
+import { z } from 'zod'
+
+/** Mirror of rebalance/v2/handler.py::build_payload (PAYLOAD_VERSION 1). */
+
+const finite = z.number().finite()
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const ticker = z.string().regex(/^[A-Z.]{1,10}$/)
+
+export const signalSchema = z.object({
+  as_of: isoDate,
+  risk_on: z.boolean(),
+  hold_ticker: ticker,
+  spy_close: finite,
+  spy_ma200: finite,
+  spy_vs_ma_pct: finite,
+  pending_days: z.number().int().min(0).max(50),
+  confirm_days: z.number().int().min(1).max(50),
+  last_flip_date: isoDate.nullable(),
+  ma_window: z.number().int().positive(),
+})
+
+export const flipSchema = z.object({
+  date: isoDate,
+  to: ticker,
+  until: isoDate.nullable(),
+  sso_pct: finite.nullable(),
+  voo_pct: finite.nullable(),
+})
+
+export const positionSchema = z.object({
+  ticker,
+  shares: finite,
+  value_usd: finite.nullable(),
+  cost_basis_usd: finite.nullable(),
+})
+
+export const accountSchema = z.object({
+  name: z.string().max(80),
+  kind: z.enum(['roth', 'traditional_ira', 'agentic', 'individual']),
+  cash_usd: finite.nullable(),
+  positions: z.array(positionSchema).max(500),
+})
+
+export const payloadSchema = z.object({
+  version: z.literal(1),
+  generated_at: z.string().datetime({ offset: true }),
+  signal: signalSchema,
+  prices: z.record(ticker, finite),
+  flips: z.array(flipSchema).max(50),
+  holdings: z
+    .object({
+      source: z.string().max(40),
+      synced_at: z.string().datetime({ offset: true }),
+      accounts: z.array(accountSchema).max(20),
+    })
+    .nullable(),
+  sync_error: z.enum(['not_configured', 'reauth_required', 'sync_failed']).nullable(),
+})
+
+export type Signal = z.infer<typeof signalSchema>
+export type Flip = z.infer<typeof flipSchema>
+export type Account = z.infer<typeof accountSchema>
+export type Payload = z.infer<typeof payloadSchema>

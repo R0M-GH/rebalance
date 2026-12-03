@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Rebalance">
+  <defs>
+    <linearGradient id="rb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#080c14"/>
+  <rect x="9" y="9" width="46" height="46" rx="11" fill="none" stroke="#1c2740" stroke-width="2"/>
+  <!-- balance beam -->
+  <rect x="30" y="14" width="4" height="30" rx="2" fill="url(#rb)"/>
+  <rect x="16" y="22" width="32" height="4" rx="2" fill="url(#rb)"/>
+  <!-- pans -->
+  <path d="M12 26 a8 6 0 0 0 16 0 Z" fill="url(#rb)" opacity="0.95"/>
+  <path d="M36 26 a8 6 0 0 0 16 0 Z" fill="url(#rb)" opacity="0.95"/>
+  <!-- base -->
+  <rect x="24" y="44" width="16" height="4" rx="2" fill="url(#rb)"/>
+  <circle cx="32" cy="13" r="3.4" fill="url(#rb)"/>
+</svg>
