@@ -55,6 +55,25 @@ async def _read_robinhood(secret_id: str) -> dict[str, Any]:
     return {"source": "robinhood", "synced_at": datetime.now(timezone.utc).isoformat(), "accounts": accounts}
 
 
+def _contains(exc: BaseException, kind: type[BaseException]) -> bool:
+    """True if `exc` is `kind` or an exception group (anyio TaskGroup) wrapping one, at any depth."""
+    if isinstance(exc, kind):
+        return True
+    if isinstance(exc, BaseExceptionGroup):
+        return any(_contains(e, kind) for e in exc.exceptions)
+    return False
+
+
+def _has_robinhood_tokens(secret_id: str) -> bool:
+    import json
+
+    import boto3
+
+    raw = boto3.client("secretsmanager").get_secret_value(SecretId=secret_id)["SecretString"]
+    blob = json.loads(raw) if raw else {}
+    return isinstance(blob, dict) and bool(blob.get("tokens"))
+
+
 def read_holdings() -> tuple[dict[str, Any] | None, str | None]:
     """(holdings, error code). Never raises: a sync failure must not block the signal."""
     secret_id = os.getenv("ROBINHOOD_SECRET_ARN")
@@ -63,11 +82,13 @@ def read_holdings() -> tuple[dict[str, Any] | None, str | None]:
     from rebalance.sync.robinhood_mcp import ReauthRequired
 
     try:
+        if not _has_robinhood_tokens(secret_id):
+            return None, "not_configured"
         return asyncio.run(_read_robinhood(secret_id)), None
-    except ReauthRequired:
-        logger.warning("Robinhood needs a fresh login")
-        return None, "reauth_required"
-    except Exception:  # noqa: BLE001 - reported to the app as a sync error, details in logs
+    except Exception as exc:  # noqa: BLE001 - reported to the app as a sync error, details in logs
+        if _contains(exc, ReauthRequired):
+            logger.warning("Robinhood needs a fresh login")
+            return None, "reauth_required"
         logger.exception("Robinhood sync failed")
         return None, "sync_failed"
 

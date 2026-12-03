@@ -19,3 +19,8 @@ output/
 # Personal data (real positions) and build output
 my_positions.yaml
 .aws-sam/
+
+# Vercel (linked at the repo root; Root Directory is web/)
+.vercel
+.env*.local
+.env*

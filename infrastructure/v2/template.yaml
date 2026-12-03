@@ -40,7 +40,10 @@ Resources:
     DependsOn: SignalLogs
     Properties:
       FunctionName: rebalance-v2-signal
-      PackageType: Image
+      # Zip package built by deploy.sh (uv, arm64 wheels): no Docker needed.
+      CodeUri: ../../.aws-sam/v2-zip
+      Handler: rebalance.v2.handler.handler
+      Runtime: python3.13
       Architectures: [arm64]
       MemorySize: 1024
       Timeout: 180
@@ -69,10 +72,6 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: cron(30 23 ? * MON-FRI *)
-    Metadata:
-      Dockerfile: infrastructure/v2/Dockerfile
-      DockerContext: ../..
-      DockerTag: rebalance-v2
 
 Outputs:
   FunctionName:
