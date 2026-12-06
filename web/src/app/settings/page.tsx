@@ -5,6 +5,7 @@ import { requireUserId } from '@/lib/auth'
 import { env } from '@/lib/env'
 import { ago, moment } from '@/lib/format'
 import * as repo from '@/lib/repo'
+import { withDb } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,7 +29,7 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: 'ok'
 
 export default async function SettingsPage() {
   await requireUserId()
-  const [status, devices, notices] = await Promise.all([repo.syncStatus(), repo.countDevices(), repo.recentNotices(8)])
+  const [status, devices, notices] = await withDb(() => Promise.all([repo.syncStatus(), repo.countDevices(), repo.recentNotices(8)]))
   const error = status.last_sync_error ? SYNC_ERRORS[status.last_sync_error] : null
   const ingestStale = !status.last_ingest_at || Date.now() - status.last_ingest_at.getTime() > 4 * 86_400_000
 

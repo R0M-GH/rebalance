@@ -13,6 +13,7 @@ import { marketDay, moment } from '@/lib/format'
 import { isHoldingsBehind, isSignalStale } from '@/lib/freshness'
 import { buildPlan, isSleeveTicker } from '@/lib/plan'
 import * as repo from '@/lib/repo'
+import { withDb } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,13 +25,9 @@ const SYNC_NOTES: Record<string, string> = {
 
 export default async function TodayPage() {
   await requireUserId()
-  const [signal, holdings, status, devices, days] = await Promise.all([
-    repo.latestSignal(),
-    repo.latestHoldings(),
-    repo.syncStatus(),
-    repo.countDevices(),
-    repo.sleeveDays(),
-  ])
+  const [signal, holdings, status, devices, days] = await withDb(() =>
+    Promise.all([repo.latestSignal(), repo.latestHoldings(), repo.syncStatus(), repo.countDevices(), repo.sleeveDays()])
+  )
 
   if (!signal) {
     return (
@@ -49,7 +46,7 @@ export default async function TodayPage() {
   const plan = buildPlan(signal, holdings ? accounts : null, signal.prices, kinds)
   const needsAction = plan.status === 'switch' || plan.status === 'invest'
   const planKey = `${plan.status}:${signal.last_flip_date ?? 'start'}`
-  const marks = needsAction ? await repo.tradeMarks(planKey) : []
+  const marks = needsAction ? await withDb(() => repo.tradeMarks(planKey)) : []
   const isStale = isSignalStale(status.last_ingest_at)
   // Empty accounts (e.g. a spare Roth with nothing in it) are hidden.
   const sleeveAccounts = accounts.filter(

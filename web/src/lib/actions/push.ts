@@ -6,6 +6,7 @@ import { requireUserId } from '@/lib/auth'
 import { dispatch } from '@/lib/notify/dispatch'
 import { isPushServiceEndpoint } from '@/lib/notify/webpush'
 import * as repo from '@/lib/repo'
+import { withDb } from '@/lib/db'
 
 /** Device registration for Web Push, called from Settings after the browser grants permission. */
 
@@ -35,8 +36,8 @@ export async function subscribePush(input: unknown): Promise<PushResult> {
     if (!parsed.success) return { ok: false, error: 'The browser sent an invalid subscription.' }
     if (!isPushServiceEndpoint(parsed.data.endpoint)) return { ok: false, error: 'Unknown push service.' }
     const userAgent = (await headers()).get('user-agent')?.slice(0, 400) ?? null
-    await repo.upsertDevice({ endpoint: parsed.data.endpoint, ...parsed.data.keys, userAgent })
-    return { ok: true, devices: await repo.countDevices() }
+    await withDb(() => repo.upsertDevice({ endpoint: parsed.data.endpoint, ...parsed.data.keys, userAgent }))
+    return { ok: true, devices: await withDb(() => repo.countDevices()) }
   })
 }
 
@@ -45,8 +46,8 @@ export async function unsubscribePush(input: unknown): Promise<PushResult> {
     await requireUserId()
     const parsed = endpointSchema.safeParse(input)
     if (!parsed.success) return { ok: false, error: 'Invalid request.' }
-    await repo.removeDevice(parsed.data.endpoint)
-    return { ok: true, devices: await repo.countDevices() }
+    await withDb(() => repo.removeDevice(parsed.data.endpoint))
+    return { ok: true, devices: await withDb(() => repo.countDevices()) }
   })
 }
 

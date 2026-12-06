@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { OWNER_ID, beginAttempt, clientIpFrom, isRateLimited, markSucceeded, verifyOwnerPassword } from '@/lib/auth'
 import { safeRedirectPath } from '@/lib/auth/redirect'
 import { SESSION_COOKIE, createSessionToken, sessionCookieOptions } from '@/lib/auth/session'
+import { withDb } from '@/lib/db'
 
 export type LoginState = { error: string | null }
 
@@ -17,10 +18,14 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
 
   const ip = clientIpFrom(await headers())
   // Insert first, then count: concurrent guesses all see each other.
-  const attempt = await beginAttempt(ip)
-  if (await isRateLimited(ip)) return { error: 'Too many attempts. Try again in 15 minutes.' }
+  // withDb retries once on a stalled connection; a retry can log one extra failed attempt, which is harmless.
+  const { attempt, limited } = await withDb(async () => {
+    const id = await beginAttempt(ip)
+    return { attempt: id, limited: await isRateLimited(ip) }
+  })
+  if (limited) return { error: 'Too many attempts. Try again in 15 minutes.' }
   if (!(await verifyOwnerPassword(password))) return { error: 'Incorrect password.' }
-  await markSucceeded(attempt, ip)
+  await withDb(() => markSucceeded(attempt, ip))
 
   const store = await cookies()
   store.set(SESSION_COOKIE, await createSessionToken(OWNER_ID), sessionCookieOptions())

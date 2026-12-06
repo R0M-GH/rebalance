@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireUserId } from '@/lib/auth'
 import * as repo from '@/lib/repo'
+import { withDb } from '@/lib/db'
 
 /**
  * Ticks a step of the current plan as placed (or unticks it). Purely a note to self: the next
@@ -27,6 +28,6 @@ export async function toggleTradeStep(formData: FormData): Promise<void> {
   })
   if (!parsed.success) return
   const { planKey, account, step, done } = parsed.data
-  await repo.setTradeMark(planKey, account, step, done === 'true')
+  await withDb(() => repo.setTradeMark(planKey, account, step, done === 'true'))
   revalidatePath('/')
 }

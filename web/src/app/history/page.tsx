@@ -2,6 +2,7 @@ import { Shell } from '@/components/shell'
 import { requireUserId } from '@/lib/auth'
 import { fundName, marketDay, pct, weekdaysBetween } from '@/lib/format'
 import * as repo from '@/lib/repo'
+import { withDb } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,7 +10,7 @@ const longDay = (iso: string) => marketDay(iso, { month: 'short', day: 'numeric'
 
 export default async function HistoryPage() {
   await requireUserId()
-  const signal = await repo.latestSignal()
+  const signal = await withDb(() => repo.latestSignal())
   const flips = signal?.flips ?? []
 
   return (
