@@ -22,8 +22,8 @@ export default async function HistoryPage() {
           {signal?.confirm_days ?? 5} closes above. Never cash.
         </p>
         <p className="mt-3 text-[13px] text-muted">
-          Simulated 1999 to now (SSO modeled before its 2006 launch): about 11.6%/yr vs 8.3% for the S&amp;P, roughly 1.6 switches a
-          year, with deeper drops along the way.
+          Simulated 1999 to now (SSO modeled before its 2006 launch, borrowing costs included): about 11%/yr vs 8% for the S&amp;P,
+          roughly 1.6 switches a year, with deeper drops along the way. Compare other rules in the Lab.
         </p>
       </section>
 

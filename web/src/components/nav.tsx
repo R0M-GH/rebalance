@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { History, Settings, SquareActivity } from 'lucide-react'
+import { FlaskConical, History, Settings, SquareActivity } from 'lucide-react'
 
 const TABS = [
   { href: '/', label: 'Today', Icon: SquareActivity },
   { href: '/history', label: 'History', Icon: History },
+  { href: '/lab', label: 'Lab', Icon: FlaskConical },
   { href: '/settings', label: 'Settings', Icon: Settings },
 ]
 
