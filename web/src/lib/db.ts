@@ -3,8 +3,10 @@ import postgres from 'postgres'
 import { env } from './env'
 
 /**
- * One pooled client per server instance. `prepare: false` because Supabase's
- * transaction pooler cannot keep prepared statements across transactions.
+ * One pooled client per server instance, through Supabase's SESSION pooler (port 5432).
+ * Not the transaction pooler (6543): postgres.js pipelines concurrent queries on a connection and
+ * the transaction pooler never answers them, so pages with parallel queries hung (reproduced
+ * 2026-12-05). The shared database allows one or two connections per serverless instance.
  * Every query names `rebalance.` explicitly; the role can reach nothing else.
  *
  * Vercel freezes the instance between requests. A connection left open across a freeze can be
@@ -17,7 +19,7 @@ let client: postgres.Sql | null = null
 
 const POOL_OPTIONS = {
   prepare: false,
-  max: 3,
+  max: 2,
   idle_timeout: 2,
   max_lifetime: 60,
   connect_timeout: 8,

@@ -1,5 +1,5 @@
 -- Least-privilege login role for the web app. Replace the password before running;
--- never commit the real one. Connect through the Supabase pooler as rebalance_app.<project-ref>.
+-- never commit the real one. Connect through the Supabase SESSION pooler (port 5432) as rebalance_app.<project-ref>.
 create role rebalance_app login password 'REPLACE_ME' noinherit;
 grant usage on schema rebalance to rebalance_app;
 grant select, insert, update, delete on all tables in schema rebalance to rebalance_app;
