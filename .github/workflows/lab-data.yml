@@ -1,0 +1,46 @@
+# Refreshes the Strategy Lab's backtest data (web/src/data/lab.json) once a month.
+# Pushing the change to main redeploys the app on Vercel. Market data only: no secrets involved.
+name: Lab data
+
+on:
+  schedule:
+    - cron: "0 12 2 * *" # 2nd of each month, 12:00 UTC (the 1st can fall before a month-end close is final)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lab-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Rebuild lab.json
+        working-directory: scripts
+        run: uv run --no-project --python 3.13 --with "yfinance>=0.2.36" --with "pandas>=2.1" --with "numpy>=1.26" python build_lab.py
+      - name: Sanity check
+        # Refuse to publish a broken file: every strategy present, data through the last month or two.
+        run: |
+          python3 - <<'PY'
+          import json, datetime
+          d = json.load(open("web/src/data/lab.json"))
+          assert len(d["strategies"]) == 8, "strategy count changed"
+          assert all(len(v) == len(d["months"]) for v in d["monthly"].values()), "ragged monthly data"
+          through = datetime.date.fromisoformat(d["through"])
+          assert (datetime.date.today() - through).days < 70, f"data ends {through}"
+          print("ok, through", through)
+          PY
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- web/src/data/lab.json; then echo "no change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/src/data/lab.json
+          git commit -m "chore: refresh Strategy Lab data"
+          git push
