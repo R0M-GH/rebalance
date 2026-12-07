@@ -39,7 +39,7 @@ echo "Built $BUILD ($(du -sh "$BUILD" | cut -f1); Lambda limit 250M unzipped)"
 sam deploy \
   --template-file infrastructure/v2/template.yaml \
   --stack-name "$STACK" --region "$REGION" \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
   --resolve-s3 \
   --no-confirm-changeset --no-fail-on-empty-changeset
 
