@@ -21,10 +21,11 @@ function signal(over: Partial<Signal> = {}): Signal {
   }
 }
 
-const aligned: Plan = { status: 'aligned', target: 'SSO', sleeveUsd: 10_000, leveragedPct: 100 }
+const aligned: Plan = { status: 'aligned', mix: { SSO: 1 }, sleeveUsd: 10_000, leveragedPct: 100 }
 const toSwitch: Plan = {
   status: 'switch',
-  target: 'SSO',
+  reason: 'flip',
+  mix: { SSO: 1 },
   sleeveUsd: 10_000,
   leveragedPct: 0,
   moveUsd: 10_000,
@@ -52,6 +53,31 @@ function input(over: Partial<DecideInput> = {}): DecideInput {
 }
 
 const kinds = (i: DecideInput) => decide(i).map((n) => n.kind)
+
+describe('decide with the 2.5x mix', () => {
+  const mixed = { hold_ticker: 'UPRO', mix_on: { UPRO: 0.75, VOO: 0.25 }, mix_off: { VOO: 1 } }
+
+  test('a flip up names the whole mix', () => {
+    const [n] = decide(input({ signal: signal(mixed) }))
+    expect(n).toMatchObject({ kind: 'flip', title: 'Switch to 75% UPRO + 25% VOO (2.5x)' })
+  })
+
+  test('heads-up while in VOO points at the mix', () => {
+    const [n] = decide(
+      input({ signal: signal({ ...mixed, risk_on: false, pending_days: 3 }), previous: { as_of: '2026-12-01', risk_on: false }, plan: aligned })
+    )
+    expect(n!.body).toContain('75% UPRO + 25% VOO (2.5x)')
+  })
+
+  test('drift past the band nudges once a month, and is not a flip reminder', () => {
+    const drift: Plan = { ...toSwitch, reason: 'drift', mix: mixed.mix_on, leveragedPct: 92 }
+    const i = input({ signal: signal({ ...mixed, as_of: '2027-03-10', last_flip_date: '2026-12-02' }), previous: { as_of: '2027-03-09', risk_on: true }, plan: drift })
+    const notices = decide(i)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ key: 'rebalance:2027-03', kind: 'rebalance' })
+    expect(notices[0]!.body).toContain('drifted to 92%')
+  })
+})
 
 describe('decide', () => {
   test('a flip sends one push that names the trade', () => {

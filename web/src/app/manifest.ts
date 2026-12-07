@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Rebalance',
     short_name: 'Rebalance',
-    description: 'SSO or VOO, and exactly what to trade.',
+    description: 'The S&P trend rule, and exactly what to trade.',
     id: '/',
     start_url: '/',
     scope: '/',

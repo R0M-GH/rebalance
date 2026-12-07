@@ -1,4 +1,5 @@
 import type { Signal } from '@/lib/ingest/schema'
+import { currentMix, leverageText, leveragedWeight, type Mix, mixLabel, otherMix } from '@/lib/mix'
 import { describeSteps, type Plan } from '@/lib/plan'
 
 /**
@@ -6,11 +7,12 @@ import { describeSteps, type Plan } from '@/lib/plan'
  * `key` in rebalance.notifications before sending, so the same event never pings twice.
  *
  * Calm by design: one push per flip, one heads-up per run toward a flip, one reminder if a
- * switch is still undone the next day, and weekly nags for broken plumbing. Nothing else.
+ * switch is still undone the next day, at most one rebalance nudge a month when the mix has
+ * drifted far from target, and weekly nags for broken plumbing. Nothing else.
  */
 
 export type Notice = { key: string; kind: NoticeKind; title: string; body: string; url: string }
-export type NoticeKind = 'flip' | 'heads_up' | 'reminder' | 'reauth' | 'sync_failed' | 'stale' | 'test'
+export type NoticeKind = 'flip' | 'heads_up' | 'reminder' | 'rebalance' | 'reauth' | 'sync_failed' | 'stale' | 'test'
 
 export type SyncError = 'not_configured' | 'reauth_required' | 'sync_failed' | null
 
@@ -29,7 +31,8 @@ export const HEADS_UP_REMAINING = 2
 export const SYNC_FAILED_GRACE_HOURS = 48
 const DAY_MS = 86_400_000
 
-const name = (ticker: string) => (ticker === 'SSO' ? 'SSO (2x)' : ticker === 'VOO' ? 'VOO (1x)' : ticker)
+/** "75% UPRO + 25% VOO (2.5x)", "VOO (1x)". */
+const name = (mix: Mix) => `${mixLabel(mix)} (${leverageText(mix)})`
 
 /** Same bucket for 7 days, so plumbing problems nag weekly, not daily. */
 export function weekBucket(now: Date): number {
@@ -37,7 +40,7 @@ export function weekBucket(now: Date): number {
 }
 
 function planLines(plan: Plan): string {
-  if (plan.status === 'switch' || plan.status === 'invest') return describeSteps(plan.accounts).join('. ') + '.'
+  if ((plan.status === 'switch' || plan.status === 'invest') && plan.accounts.length > 0) return describeSteps(plan.accounts).join('. ') + '.'
   if (plan.status === 'aligned') return 'Your Roth already matches. Nothing to trade.'
   return 'Open the app for the steps.'
 }
@@ -54,23 +57,32 @@ export function decide(input: DecideInput): Notice[] {
     out.push({
       key: `flip:${signal.as_of}`,
       kind: 'flip',
-      title: `Switch to ${name(signal.hold_ticker)}`,
+      title: `Switch to ${name(currentMix(signal))}`,
       body: `${why} ${planLines(plan)}`,
       url: '/',
     })
-  } else if (plan.status === 'switch' && signal.last_flip_date && signal.last_flip_date < signal.as_of) {
+  } else if (plan.status === 'switch' && plan.reason === 'flip' && signal.last_flip_date && signal.last_flip_date < signal.as_of) {
     out.push({
       key: `reminder:${signal.last_flip_date}`,
       kind: 'reminder',
-      title: `Still to do: switch to ${name(signal.hold_ticker)}`,
+      title: `Still to do: switch to ${name(currentMix(signal))}`,
       body: planLines(plan),
+      url: '/',
+    })
+  } else if (plan.status === 'switch' && plan.reason === 'drift') {
+    const target = Math.round(leveragedWeight(plan.mix) * 100)
+    out.push({
+      key: `rebalance:${signal.as_of.slice(0, 7)}`,
+      kind: 'rebalance',
+      title: 'Time to rebalance',
+      body: `The leveraged part has drifted to ${Math.round(plan.leveragedPct)}% of the Roth's S&P money (target ${target}%). ${planLines(plan)}`,
       url: '/',
     })
   }
 
   const remaining = signal.confirm_days - signal.pending_days
   if (!flipped && signal.pending_days > 0 && remaining === HEADS_UP_REMAINING) {
-    const other = signal.risk_on ? 'VOO (1x)' : 'SSO (2x)'
+    const other = name(otherMix(signal))
     const side = signal.risk_on ? 'below' : 'above'
     out.push({
       key: `heads_up:${signal.as_of}`,

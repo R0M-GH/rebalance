@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Account } from './ingest/schema'
 import { nextSleeveDay, type SleeveDay } from './ledger'
+import type { Mix } from './mix'
 
 const roth = (positions: [string, number][], cash: number): Account => ({
   name: 'Roth IRA',
@@ -10,8 +11,14 @@ const roth = (positions: [string, number][], cash: number): Account => ({
 })
 const individual: Account = { name: 'Individual', kind: 'individual', cash_usd: 9999, positions: [{ ticker: 'SSO', shares: 500, value_usd: null, cost_basis_usd: null }] }
 
-const day = (as_of: string, accounts: Account[], prices: Record<string, number>, risk_on = true, prev: SleeveDay | null = null) =>
-  nextSleeveDay(prev, { as_of, risk_on, accounts, prices, sleeveKinds: ['roth'] })
+const day = (
+  as_of: string,
+  accounts: Account[],
+  prices: Record<string, number>,
+  risk_on = true,
+  prev: SleeveDay | null = null,
+  mix: Mix = risk_on ? { SSO: 1 } : { VOO: 1 }
+) => nextSleeveDay(prev, { as_of, risk_on, mix, accounts, prices, sleeveKinds: ['roth'] })
 
 describe('nextSleeveDay', () => {
   test('first day starts every index at 1 and counts only the sleeve (fund + Roth cash)', () => {
@@ -48,5 +55,20 @@ describe('nextSleeveDay', () => {
     const d1 = day('2026-12-01', [roth([['SPY', 2]], 0)], { SPY: 700, SSO: 50, VOO: 600 })
     const d2 = day('2026-12-02', [roth([['SPY', 2]], 0)], { SSO: 50, VOO: 600 }, true, d1)
     expect(d2.twr).toBeCloseTo(1)
+  })
+
+  test('the model follows the 2.5x mix held yesterday', () => {
+    const mix = { UPRO: 0.75, VOO: 0.25 }
+    const d1 = day('2026-12-01', [roth([['UPRO', 75], ['VOO', 0.5]], 0)], { UPRO: 100, VOO: 500 }, true, null, mix)
+    // UPRO +3%, VOO +1%: 0.75 * 1.03 + 0.25 * 1.01 = 1.025
+    const d2 = day('2026-12-02', [roth([['UPRO', 75], ['VOO', 0.5]], 0)], { UPRO: 103, VOO: 505 }, true, d1, mix)
+    expect(d1.mix).toEqual(mix)
+    expect(d2.model).toBeCloseTo(1.025)
+  })
+
+  test('rows from before mixes (mix null) still model the old single fund', () => {
+    const d1 = { ...day('2026-12-01', [roth([['SSO', 10]], 0)], { SSO: 50, VOO: 600 }), mix: null }
+    const d2 = day('2026-12-02', [roth([['SSO', 10]], 0)], { SSO: 55, VOO: 600 }, true, d1)
+    expect(d2.model).toBeCloseTo(1.1)
   })
 })

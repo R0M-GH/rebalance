@@ -1,10 +1,16 @@
 import { Vial } from '@/components/vial'
 import { fundName, marketDay, pct } from '@/lib/format'
+import { currentMix, leverageText, mixEntries, mixTickers, otherMix } from '@/lib/mix'
 import type { StoredSignal } from '@/lib/repo'
 
 /** What to hold, the live level, and one sentence of why. */
 export function Hero({ signal }: { signal: StoredSignal }) {
-  const next = signal.risk_on ? 'VOO' : 'SSO'
+  const mix = currentMix(signal)
+  const entries = mixEntries(mix)
+  const held = mixTickers(mix)
+  const next = mixTickers(otherMix(signal))
+  const lead = entries[0]![0]
+  const detail = entries.length > 1 ? entries.map(([t, w]) => `${Math.round(w * 100)}% ${t}`).join(' · ') : fundName(lead)
   const since = signal.last_flip_date ? marketDay(signal.last_flip_date, { month: 'short', day: 'numeric', year: 'numeric' }) : null
   const distance = pct(Math.abs(signal.spy_vs_ma_pct)).replace(/^[+−]/, '')
   return (
@@ -12,13 +18,13 @@ export function Hero({ signal }: { signal: StoredSignal }) {
       <div className="flex items-center gap-2">
         <p className="label">Hold</p>
         <span className={`text-[11px] font-semibold uppercase tracking-wide ${signal.risk_on ? 'text-mint' : 'text-cool'}`}>
-          {signal.risk_on ? '▲ Leveraged · 2x' : '▼ Defensive · 1x'}
+          {signal.risk_on ? `▲ Leveraged · ${leverageText(mix)}` : `▼ Defensive · ${leverageText(mix)}`}
         </span>
       </div>
       <div className="mt-1 flex items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[56px] font-semibold leading-none tracking-tight">{signal.hold_ticker}</p>
-          <p className="mt-2 text-[15px] text-muted">{fundName(signal.hold_ticker)}</p>
+          <p className="font-mono text-[56px] font-semibold leading-none tracking-tight">{lead}</p>
+          <p className="mt-2 text-[15px] text-muted">{detail}</p>
         </div>
         <Vial pending={signal.pending_days} confirm={signal.confirm_days} riskOn={signal.risk_on} className="mb-1 w-36 shrink-0" />
       </div>
@@ -27,11 +33,11 @@ export function Hero({ signal }: { signal: StoredSignal }) {
         {signal.pending_days > 0 ? (
           <>
             That&apos;s <span className="text-fg">{signal.pending_days} of {signal.confirm_days}</span> closes toward {next}; until it
-            confirms, the rule stays in {signal.hold_ticker}.
+            confirms, the rule stays in {held}.
           </>
         ) : since ? (
           <>
-            In {signal.hold_ticker} since <span className="text-fg">{since}</span>.
+            In {held} since <span className="text-fg">{since}</span>.
           </>
         ) : null}
       </p>

@@ -1,4 +1,4 @@
-"""Tests for the SSO/VOO trend switch rule."""
+"""Tests for the 2.5x (UPRO + VOO) / VOO trend switch rule."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def test_starts_risk_on_in_steady_uptrend() -> None:
     closes = _series(list(np.linspace(100, 150, 60)))
     state = compute_trend_state(closes, ma_window=MA)
     assert state.risk_on is True
-    assert state.hold_ticker == "SSO"
+    assert state.hold_ticker == "UPRO"
     assert state.pending_days == 0
     assert state.spy_vs_ma_pct > 0
 
@@ -55,7 +55,7 @@ def test_flips_back_on_after_five_closes_above() -> None:
     closes = _flat_then([101] * 5 + [80] * 8 + [130] * 5)
     state = compute_trend_state(closes, ma_window=MA)
     assert state.risk_on is True
-    assert state.hold_ticker == "SSO"
+    assert state.hold_ticker == "UPRO"
 
 
 def test_close_equal_to_ma_counts_as_below() -> None:
@@ -102,13 +102,34 @@ def test_recent_flips_reports_moves_since_each_flip() -> None:
     from rebalance.strategy.trend_switch import recent_flips
 
     closes = _flat_then([101] * 5 + [80] * 8 + [130] * 8)
-    prices = pd.DataFrame({"SSO": np.linspace(10, 20, len(closes)), "VOO": 50.0}, index=closes.index)
+    prices = pd.DataFrame({"UPRO": np.linspace(10, 20, len(closes)), "VOO": 50.0}, index=closes.index)
     flips = recent_flips(closes, prices, ma_window=MA)
-    assert [f["to"] for f in flips] == ["SSO", "VOO"]  # newest first
+    assert [f["to"] for f in flips] == ["UPRO", "VOO"]  # newest first
     assert flips[0]["until"] is None
     assert flips[1]["until"] == flips[0]["date"]
-    assert flips[0]["sso_pct"] > 0
+    assert flips[0]["lev_pct"] > 0
     assert flips[0]["voo_pct"] == 0
+
+
+def test_mix_return_weights_each_fund_and_lets_it_drift() -> None:
+    from rebalance.strategy.trend_switch import mix_return
+
+    idx = pd.date_range("2026-01-01", periods=3, freq="B")
+    prices = pd.DataFrame({"UPRO": [100.0, 150.0, 200.0], "VOO": [50.0, 50.0, 60.0]}, index=idx)
+    # 75% doubles, 25% rises 20%: 0.75 * 2 + 0.25 * 1.2 = 1.8
+    assert mix_return(prices, {"UPRO": 0.75, "VOO": 0.25}, idx[0], idx[2]) == pytest.approx(80.0)
+    assert mix_return(prices, {"SSO": 1.0}, idx[0], idx[2]) is None
+
+
+def test_state_carries_both_mixes_at_two_and_a_half_x() -> None:
+    from rebalance.strategy.trend_switch import MIX_OFF, MIX_ON
+
+    leverage = {"UPRO": 3.0, "VOO": 1.0}
+    assert sum(MIX_ON.values()) == pytest.approx(1.0)
+    assert sum(w * leverage[t] for t, w in MIX_ON.items()) == pytest.approx(2.5)
+    assert MIX_OFF == {"VOO": 1.0}
+    state = compute_trend_state(_series(list(np.linspace(100, 150, 60))), ma_window=MA)
+    assert state.mix_on == MIX_ON and state.mix_off == MIX_OFF
 
 
 def test_line_next_is_the_exact_threshold_for_the_next_close() -> None:

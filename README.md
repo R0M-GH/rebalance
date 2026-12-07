@@ -1,13 +1,17 @@
 # Rebalance
 
 A private, read-only system that tells me when to switch the S&P money in my Roth IRA between
-**SSO** (2x S&P 500) and **VOO** (1x). It never trades; I place the trades myself.
+a **2.5x mix** (75% UPRO, the 3x S&P fund, + 25% VOO) and plain **VOO** (1x). It never trades;
+I place the trades myself.
 
 ## The rule (Rule F)
 
-- Hold **SSO** while SPY closes above its 200-day moving average.
-- Switch to **VOO** after SPY closes on the other side **5 days in a row** (and back the same way).
-- Never sit in cash: idle cash in the Roth goes into whichever fund the rule holds.
+- Hold **75% UPRO + 25% VOO** (2.5x the S&P) while SPY closes above its 200-day moving average.
+- Switch to **100% VOO** after SPY closes on the other side **5 days in a row** (and back the same way).
+- Between switches the mix drifts; the app only asks for a rebalance if a fund is more than 15 points off target.
+- Never sit in cash: idle cash in the Roth goes into the mix the rule holds.
+- The mixes are `MIX_ON` / `MIX_OFF` in `trend_switch.py`; the Lambda sends them with every signal. Until
+  2026-12-06 the rule held 2x SSO instead (the app still reads those older days correctly).
 - Only the Roth's S&P fund is managed. Other positions (QLD, SMH, ...) and other accounts are left alone.
 
 Code: `rebalance/strategy/trend_switch.py` (tests in `tests/test_trend_switch.py`).

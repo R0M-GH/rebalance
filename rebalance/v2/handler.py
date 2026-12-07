@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from rebalance.strategy.trend_switch import (
-    LEVERAGED_TICKER,
-    UNLEVERED_TICKER,
+    MIX_OFF,
+    MIX_ON,
     compute_trend_state,
     recent_flips,
     trend_series,
@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
 PAYLOAD_VERSION = 1
-PRICE_TICKERS = ["SPY", LEVERAGED_TICKER, UNLEVERED_TICKER]
+# The rule's funds, plus SSO (the 2x fund it held before 2026-12-06) so leftover shares still get a price.
+PRICE_TICKERS = list(dict.fromkeys(["SPY", *MIX_ON, *MIX_OFF, "SSO"]))
 
 
 def build_signal() -> tuple[dict[str, Any], dict[str, float], list[dict[str, Any]], dict[str, list[Any]]]:

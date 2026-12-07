@@ -39,8 +39,8 @@ PERIODS = [
 
 STRATEGIES = [
     ("spy", "S&P 500", "Just hold the S&P (VOO). The bar to beat.", "1x"),
-    ("f", "Rule F (live)", "2x S&P (SSO) while the S&P is above its 200-day average; 1x S&P after 5 closes below.", "2x / 1x"),
-    ("f25", "Rule F 2.5x", "Half SSO, half UPRO in uptrends; 1x S&P in downtrends.", "2.5x / 1x"),
+    ("f", "Rule F 2x", "2x S&P (SSO) while the S&P is above its 200-day average; 1x S&P after 5 closes below. Live until Dec 2026.", "2x / 1x"),
+    ("f25", "Rule F 2.5x (live)", "75% UPRO + 25% VOO in uptrends; all VOO after 5 closes below the 200-day.", "2.5x / 1x"),
     ("f3", "Rule F 3x", "3x S&P (UPRO) in uptrends; 1x S&P in downtrends.", "3x / 1x"),
     ("f3c", "3x or cash", "UPRO in uptrends; T-bills (cash) in downtrends.", "3x / 0x"),
     ("n2", "Nasdaq 2x", "2x Nasdaq (QLD) while the Nasdaq trends up; 1x Nasdaq otherwise.", "2x / 1x"),
@@ -51,6 +51,17 @@ STRATEGIES = [
 
 def synth(r: pd.Series, rf: pd.Series, lev: float) -> pd.Series:
     return lev * r - (lev - 1) * (rf + SPREAD / TD) - EXPENSE / TD
+
+
+def warm_gates(index: pd.Index) -> tuple[pd.Series, pd.Series]:
+    """S&P and Nasdaq trend gates computed from 1997, so the 200-day average exists on day one.
+
+    ``load()`` starts when QQQ does (Mar 1999); gating on that alone left every rule in cash until Dec 1999.
+    """
+    import yfinance as yf
+
+    long = yf.download(["SPY", "^NDX"], start="1997-01-01", auto_adjust=True, progress=False)["Close"]
+    return confirm_gate(long["SPY"]).reindex(index), confirm_gate(long["^NDX"]).reindex(index)
 
 
 def daily_returns() -> tuple[dict[str, pd.Series], pd.Series]:
@@ -65,12 +76,12 @@ def daily_returns() -> tuple[dict[str, pd.Series], pd.Series]:
         "QLD": synth(qqq_r, rf, 2),
         "TQQQ": synth(qqq_r, rf, 3),
     }
-    g, gq = confirm_gate(px["SPY"]), confirm_gate(px["QQQ"])
+    g, gq = warm_gates(px.index)
     one = 1 + 0 * g
     weights = {
         "spy": {"SPY": one},
         "f": {"SSO": g, "SPY": 1 - g},
-        "f25": {"SSO": 0.5 * g, "UPRO": 0.5 * g, "SPY": 1 - g},
+        "f25": {"UPRO": 0.75 * g, "SPY": 1 - 0.75 * g},
         "f3": {"UPRO": g, "SPY": 1 - g},
         "f3c": {"UPRO": g},
         "n2": {"QLD": gq, "QQQ": 1 - gq},

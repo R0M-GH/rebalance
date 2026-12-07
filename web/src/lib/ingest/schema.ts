@@ -6,6 +6,11 @@ const finite = z.number().finite()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const ticker = z.string().regex(/^[A-Z.]{1,10}$/)
 
+const mixSchema = z
+  .record(ticker, z.number().min(0).max(1))
+  .refine((m) => Object.keys(m).length >= 1 && Object.keys(m).length <= 4, { message: 'a mix holds 1 to 4 funds' })
+  .refine((m) => Math.abs(Object.values(m).reduce((a, b) => a + b, 0) - 1) < 1e-6, { message: 'mix weights must sum to 1' })
+
 export const signalSchema = z.object({
   as_of: isoDate,
   risk_on: z.boolean(),
@@ -19,13 +24,19 @@ export const signalSchema = z.object({
   ma_window: z.number().int().positive(),
   /** SPY price the next close must beat (or stay under): the mean of the last 199 closes. */
   line_next: finite.nullable().optional(),
+  /** Target weights in uptrends / downtrends, e.g. {UPRO: 0.75, VOO: 0.25}. Absent before the 2.5x rule. */
+  mix_on: mixSchema.nullable().optional(),
+  mix_off: mixSchema.nullable().optional(),
 })
 
 export const flipSchema = z.object({
   date: isoDate,
   to: ticker,
   until: isoDate.nullable(),
-  sso_pct: finite.nullable(),
+  /** % change of the uptrend mix over the stretch (bought at the flip, left to drift). */
+  lev_pct: finite.nullable().optional(),
+  /** Same, for the single-fund rule before 2026-12-06. */
+  sso_pct: finite.nullable().optional(),
   voo_pct: finite.nullable(),
 })
 

@@ -1,6 +1,7 @@
 import { toggleTradeStep } from '@/lib/actions/trades'
 import { marketDay, money } from '@/lib/format'
-import { LEVERAGED, shares, type Plan, type Step } from '@/lib/plan'
+import { leveragedWeight, mixLabel, mixTickers } from '@/lib/mix'
+import { shares, type Plan, type Step } from '@/lib/plan'
 import type { TradeMark } from '@/lib/repo'
 
 /**
@@ -11,14 +12,21 @@ import type { TradeMark } from '@/lib/repo'
 type ActionPlan = Extract<Plan, { status: 'switch' | 'invest' }>
 type Props = {
   plan: Plan
-  target: string
   planKey: string
   marks: TradeMark[]
   holdingsSyncedAt: Date | null
   holdingsBehind: boolean
 }
 
-export function PlanCard({ plan, target, planKey, marks, holdingsSyncedAt, holdingsBehind }: Props) {
+/** ", 81% leveraged (target 75%)" for a mix; ", 60% in SSO"-style detail only when it says something. */
+function leveragedNote(plan: Extract<Plan, { status: 'aligned' }>): string {
+  const target = leveragedWeight(plan.mix)
+  const now = Math.round(plan.leveragedPct)
+  if (target > 0 && target < 1) return `, ${now}% leveraged (target ${Math.round(target * 100)}%)`
+  return now > 0 && now < 100 ? `, ${now}% leveraged` : ''
+}
+
+export function PlanCard({ plan, planKey, marks, holdingsSyncedAt, holdingsBehind }: Props) {
   if (plan.status === 'aligned') {
     return (
       <section className="card flex items-center gap-4 p-5">
@@ -26,8 +34,8 @@ export function PlanCard({ plan, target, planKey, marks, holdingsSyncedAt, holdi
         <div>
           <p className="font-semibold">You&apos;re set. Nothing to do.</p>
           <p className="mt-0.5 text-[13px] text-muted">
-            Your Roth&apos;s S&amp;P money is in {target}
-            {plan.leveragedPct > 0 && plan.leveragedPct < 100 ? `, ${Math.round(plan.leveragedPct)}% in ${LEVERAGED}` : ''}.
+            Your Roth&apos;s S&amp;P money is in {mixTickers(plan.mix)}
+            {leveragedNote(plan)}.
           </p>
         </div>
       </section>
@@ -36,30 +44,29 @@ export function PlanCard({ plan, target, planKey, marks, holdingsSyncedAt, holdi
   if (plan.status === 'unknown') {
     return (
       <section className="card p-5">
-        <p className="font-semibold">Keep the Roth&apos;s S&amp;P money in {target}.</p>
+        <p className="font-semibold">Keep the Roth&apos;s S&amp;P money in {mixLabel(plan.mix)}.</p>
         <p className="mt-1 text-[13px] text-muted">Holdings haven&apos;t synced, so the exact trades can&apos;t be listed yet.</p>
       </section>
     )
   }
-  return <ActionCard plan={plan} target={target} planKey={planKey} marks={marks} syncedAt={holdingsSyncedAt} behind={holdingsBehind} />
+  return <ActionCard plan={plan} planKey={planKey} marks={marks} syncedAt={holdingsSyncedAt} behind={holdingsBehind} />
 }
 
 function ActionCard({
   plan,
-  target,
   planKey,
   marks,
   syncedAt,
   behind,
 }: {
   plan: ActionPlan
-  target: string
   planKey: string
   marks: TradeMark[]
   syncedAt: Date | null
   behind: boolean
 }) {
   const isSwitch = plan.status === 'switch'
+  const isDrift = plan.status === 'switch' && plan.reason === 'drift'
   const isDone = (account: string, i: number) => marks.some((m) => m.account === account && m.step === i)
   const stepCount = plan.accounts.reduce((n, a) => n + a.steps.length, 0)
   const doneCount = plan.accounts.reduce((n, a) => n + a.steps.filter((_, i) => isDone(a.account, i)).length, 0)
@@ -68,16 +75,18 @@ function ActionCard({
   // Ticked everything, and Robinhood has synced since, but the plan still says trade: something didn't fill.
   const isUnconfirmed = allDone && syncedAt != null && lastMark != null && syncedAt > lastMark
   const isWaiting = allDone && !isUnconfirmed
-  const cash = plan.accounts.reduce((sum, a) => sum + (a.steps.at(-1)?.cashUsd ?? 0), 0)
+  const cash = plan.accounts.reduce((sum, a) => sum + a.steps.reduce((s, x) => s + (x.cashUsd ?? 0), 0), 0)
   const total = isSwitch ? plan.moveUsd + cash : plan.cashUsd
 
   const title = isWaiting
     ? 'Placed. Waiting on Robinhood.'
     : isUnconfirmed
       ? 'Robinhood still shows the old position'
-      : isSwitch
-        ? `Switch to ${target}`
-        : `Put the cash in ${target}`
+      : isDrift
+        ? `Rebalance to ${mixLabel(plan.mix)}`
+        : isSwitch
+          ? `Switch to ${mixLabel(plan.mix)}`
+          : `Put the cash in ${mixTickers(plan.mix)}`
 
   return (
     <section className={`card p-5 ${isWaiting ? '' : 'border-act/40'}`}>
@@ -110,9 +119,10 @@ function ActionCard({
 
       {!allDone && (
         <p className="mt-4 text-[13px] leading-relaxed text-muted">
+          {isDrift && 'Between switches the mix drifts, since UPRO moves 3x as fast as VOO. It has strayed far enough from target to reset. '}
           {isSwitch
-            ? 'Sell first, then buy once the sale fills. The buy uses all the money from the sale plus any cash already in the account. Market orders during market hours are fine. Tick each step as you place it.'
-            : "Your positions already match the rule; this is idle cash. The rule is never in cash, so it goes into the same fund. A market order during market hours is fine."}
+            ? 'Sell first, then buy once the sale fills. Buy each fund by dollar amount, using the sale money plus any cash already in the account. Market orders during market hours are fine. Tick each step as you place it.'
+            : 'Your positions already match the rule; this is idle cash. The rule is never in cash, so it goes into the mix by dollar amount. A market order during market hours is fine.'}
         </p>
       )}
     </section>
@@ -120,7 +130,8 @@ function ActionCard({
 }
 
 function stepText(s: Step): string {
-  if (s.action === 'sell') return `All ${s.shares != null ? shares(s.shares) + ' ' : ''}${s.ticker}`
+  if (s.action === 'sell' && s.all) return `All ${s.shares != null ? shares(s.shares) + ' ' : ''}${s.ticker}`
+  if (s.action === 'sell') return s.shares != null ? `${s.ticker}, about ${shares(s.shares)} shares` : s.ticker
   const cash = s.cashUsd ?? 0
   if (cash > 0 && s.usd - cash >= 1) return `${s.ticker} with the sale + ${money(cash)} cash`
   if (cash > 0) return `${s.ticker} with the ${money(cash)} cash`

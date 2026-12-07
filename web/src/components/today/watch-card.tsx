@@ -1,6 +1,7 @@
 import { TrendChart } from '@/components/trend-chart'
 import { earliestSwitch } from '@/lib/freshness'
 import { marketDay } from '@/lib/format'
+import { currentMix, mixTickers, otherMix } from '@/lib/mix'
 import type { StoredSignal } from '@/lib/repo'
 
 const usd2 = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -9,7 +10,8 @@ const shortDay = (iso: string) => marketDay(iso, { weekday: 'short', month: 'sho
 /** Six-month chart plus the one number that matters for tomorrow: the price the next close must beat. */
 export function WatchCard({ signal }: { signal: StoredSignal }) {
   const { pending_days: pending, confirm_days: confirm, risk_on: riskOn, line_next: line } = signal
-  const next = riskOn ? 'VOO' : 'SSO'
+  const next = mixTickers(otherMix(signal))
+  const held = mixTickers(currentMix(signal))
   const towardSide = riskOn ? 'below' : 'above'
   const dotColor = riskOn ? 'bg-cool' : 'bg-mint' // the fund the count is moving toward
   const remaining = confirm - pending
@@ -46,7 +48,7 @@ export function WatchCard({ signal }: { signal: StoredSignal }) {
       <p className="mt-3 text-[14px] leading-relaxed text-muted">
         {pending === 0 ? (
           <>
-            Steady in {riskOn ? 'SSO' : 'VOO'}.{' '}
+            Steady in {held}.{' '}
             {line != null ? (
               <>
                 A close {towardSide} <span className="font-mono text-fg">{usd2(line)}</span> starts a {confirm}-day count toward {next}.

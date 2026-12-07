@@ -2,6 +2,7 @@ import 'server-only'
 import { sql } from '@/lib/db'
 import type { Account, Flip, Payload, Signal, Trend } from '@/lib/ingest/schema'
 import { nextSleeveDay, type SleeveDay } from '@/lib/ledger'
+import { currentMix } from '@/lib/mix'
 import type { PushDevice } from '@/lib/notify/webpush'
 
 /** Every query the app runs. All schema-qualified; the DB role can reach nothing else. */
@@ -82,16 +83,18 @@ export async function saveIngest(p: Payload, sleeveKinds: string[]): Promise<Syn
     await tx`
       insert into rebalance.signal_days
         (as_of, risk_on, hold_ticker, pending_days, confirm_days, spy_close, spy_ma200, spy_vs_ma_pct, last_flip_date, prices, flips,
-         line_next, trend)
+         line_next, trend, mix_on, mix_off)
       values
         (${s.as_of}, ${s.risk_on}, ${s.hold_ticker}, ${s.pending_days}, ${s.confirm_days}, ${s.spy_close}, ${s.spy_ma200},
          ${s.spy_vs_ma_pct}, ${s.last_flip_date}, ${tx.json(p.prices)}, ${tx.json(p.flips)},
-         ${s.line_next ?? null}, ${trend ? tx.json(trend) : null})
+         ${s.line_next ?? null}, ${trend ? tx.json(trend) : null}, ${s.mix_on ? tx.json(s.mix_on) : null},
+         ${s.mix_off ? tx.json(s.mix_off) : null})
       on conflict (as_of) do update set
         received_at = now(), risk_on = excluded.risk_on, hold_ticker = excluded.hold_ticker,
         pending_days = excluded.pending_days, confirm_days = excluded.confirm_days, spy_close = excluded.spy_close,
         spy_ma200 = excluded.spy_ma200, spy_vs_ma_pct = excluded.spy_vs_ma_pct, last_flip_date = excluded.last_flip_date,
-        prices = excluded.prices, flips = excluded.flips, line_next = excluded.line_next, trend = excluded.trend`
+        prices = excluded.prices, flips = excluded.flips, line_next = excluded.line_next, trend = excluded.trend,
+        mix_on = excluded.mix_on, mix_off = excluded.mix_off`
 
     if (p.holdings) {
       await tx`
@@ -104,17 +107,18 @@ export async function saveIngest(p: Payload, sleeveKinds: string[]): Promise<Syn
       const day = nextSleeveDay(prevRow ? toSleeveDay(prevRow) : null, {
         as_of: s.as_of,
         risk_on: s.risk_on,
+        mix: currentMix(s),
         accounts: p.holdings.accounts,
         prices: p.prices,
         sleeveKinds,
       })
       await tx`
-        insert into rebalance.sleeve_days (as_of, value_usd, cash_usd, shares, prices, risk_on, twr, model, voo)
+        insert into rebalance.sleeve_days (as_of, value_usd, cash_usd, shares, prices, risk_on, mix, twr, model, voo)
         values (${day.as_of}, ${day.value_usd}, ${day.cash_usd}, ${tx.json(day.shares)}, ${tx.json(day.prices)}, ${day.risk_on},
-                ${day.twr}, ${day.model}, ${day.voo})
+                ${day.mix ? tx.json(day.mix) : null}, ${day.twr}, ${day.model}, ${day.voo})
         on conflict (as_of) do update set
           value_usd = excluded.value_usd, cash_usd = excluded.cash_usd, shares = excluded.shares, prices = excluded.prices,
-          risk_on = excluded.risk_on, twr = excluded.twr, model = excluded.model, voo = excluded.voo, created_at = now()`
+          risk_on = excluded.risk_on, mix = excluded.mix, twr = excluded.twr, model = excluded.model, voo = excluded.voo, created_at = now()`
     }
 
     const [row] = await tx<SyncStatus[]>`
@@ -175,7 +179,7 @@ export async function pruneDevices(ids: string[], touched: string[]): Promise<vo
 /** Growth ledger, oldest first. */
 export async function sleeveDays(limit = 400): Promise<SleeveDay[]> {
   const rows = await sql()<SleeveRow[]>`
-    select as_of, value_usd, cash_usd, shares, prices, risk_on, twr, model, voo
+    select as_of, value_usd, cash_usd, shares, prices, risk_on, mix, twr, model, voo
     from (select * from rebalance.sleeve_days order by as_of desc limit ${limit}) recent order by as_of`
   return rows.map(toSleeveDay)
 }

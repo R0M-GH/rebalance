@@ -36,7 +36,7 @@ function parseAmount(s: string, max: number): number {
 export function LabExplorer({ data }: { data: LabData }) {
   const firstYear = Number(data.months[0]!.slice(0, 4))
   const lastYear = Number(data.through.slice(0, 4)) - 2
-  const [picked, setPicked] = useState<string[]>(['spy', 'f', 'f3'])
+  const [picked, setPicked] = useState<string[]>(['spy', 'f', 'f25'])
   const [year, setYear] = useState(firstYear)
   const [startText, setStartText] = useState('10000')
   const [monthlyText, setMonthlyText] = useState('0')

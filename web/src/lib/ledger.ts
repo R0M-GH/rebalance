@@ -1,5 +1,5 @@
 import type { Account } from './ingest/schema'
-import { isSleeveTicker, LEVERAGED, UNLEVERED } from './plan'
+import { DEFAULT_MIX_OFF, isSleeveTicker, LEGACY_MIX_ON, type Mix, UNLEVERED } from './mix'
 
 /**
  * Account growth for the Roth's S&P money (sleeve fund + idle cash), one row per market day.
@@ -8,7 +8,7 @@ import { isSleeveTicker, LEVERAGED, UNLEVERED } from './plan'
  * Three chained indexes, all 1.0 on the first day:
  *   twr   - the real sleeve, time-weighted: each day values YESTERDAY's shares and cash at TODAY's
  *           prices, so deposits, withdrawals and trades don't count as growth.
- *   model - Rule F with perfect execution: the fund the rule held yesterday, close to close.
+ *   model - Rule F with perfect execution: the mix the rule held yesterday, close to close.
  *   voo   - just holding VOO.
  * Idle cash earns nothing, so holding cash shows up honestly as a drag on `twr`.
  */
@@ -20,6 +20,8 @@ export type SleeveDay = {
   shares: Record<string, number>
   prices: Record<string, number>
   risk_on: boolean
+  /** The mix the rule held that day; null on rows from the single-fund rule (SSO / VOO). */
+  mix: Mix | null
   twr: number
   model: number
   voo: number
@@ -28,6 +30,7 @@ export type SleeveDay = {
 export type LedgerInput = {
   as_of: string
   risk_on: boolean
+  mix: Mix
   accounts: Account[]
   prices: Record<string, number>
   sleeveKinds: string[]
@@ -58,16 +61,18 @@ function ratio(now: number | undefined, before: number | undefined): number {
 export function nextSleeveDay(prev: SleeveDay | null, input: LedgerInput): SleeveDay {
   const { shares, cash } = sleeveOf(input.accounts, input.sleeveKinds)
   const value = valueAt(shares, input.prices) + cash
-  const base = { as_of: input.as_of, value_usd: value, cash_usd: cash, shares, prices: input.prices, risk_on: input.risk_on }
+  const base = { as_of: input.as_of, value_usd: value, cash_usd: cash, shares, prices: input.prices, risk_on: input.risk_on, mix: input.mix }
   if (!prev) return { ...base, twr: 1, model: 1, voo: 1 }
 
   const prevAtToday = valueAt(prev.shares, input.prices, prev.prices) + prev.cash_usd
   const step = prev.value_usd > 0 ? prevAtToday / prev.value_usd : 1
-  const held = prev.risk_on ? LEVERAGED : UNLEVERED
+  const held = prev.mix ?? (prev.risk_on ? LEGACY_MIX_ON : DEFAULT_MIX_OFF)
+  // Weights reset daily: close enough for a one-day step, and drift-free for a reference line.
+  const modelStep = Object.entries(held).reduce((s, [t, w]) => s + w * ratio(input.prices[t], prev.prices[t]), 0)
   return {
     ...base,
     twr: prev.twr * step,
-    model: prev.model * ratio(input.prices[held], prev.prices[held]),
+    model: prev.model * modelStep,
     voo: prev.voo * ratio(input.prices[UNLEVERED], prev.prices[UNLEVERED]),
   }
 }

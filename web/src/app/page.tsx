@@ -75,7 +75,6 @@ export default async function TodayPage() {
       <Hero signal={signal} />
       <PlanCard
         plan={plan}
-        target={signal.hold_ticker}
         planKey={planKey}
         marks={marks}
         holdingsSyncedAt={holdings?.synced_at ?? null}

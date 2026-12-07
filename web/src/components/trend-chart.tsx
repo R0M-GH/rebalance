@@ -2,7 +2,7 @@ import type { Trend } from '@/lib/ingest/schema'
 
 /**
  * Six months of SPY against its 200-day average, drawn on the server as plain SVG.
- * The strip underneath shows which fund the rule held (mint = SSO, blue = VOO).
+ * The strip underneath shows which fund the rule held (mint = leveraged mix, blue = VOO).
  * No axes or gridlines: the point is the shape and where the latest close sits.
  */
 
@@ -61,7 +61,7 @@ export function TrendChart({ trend, line, sessions = 126 }: Props) {
   const endY = y(spy.at(-1)!)
   const last = spy.at(-1)!
   const lastMa = ma.at(-1)!
-  const label = `SPY ${last.toFixed(2)}, ${last >= lastMa ? 'above' : 'below'} its 200-day average of ${lastMa.toFixed(2)}. The rule holds ${lastOn ? 'SSO' : 'VOO'}.`
+  const label = `SPY ${last.toFixed(2)}, ${last >= lastMa ? 'above' : 'below'} its 200-day average of ${lastMa.toFixed(2)}. The rule ${lastOn ? 'holds the leveraged mix' : 'holds VOO'}.`
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={label}>

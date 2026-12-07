@@ -34,6 +34,7 @@ export function money(n: number | null): string {
 
 export function fundName(ticker: string): string {
   if (ticker === 'SSO') return '2x S&P 500'
+  if (ticker === 'UPRO') return '3x S&P 500'
   if (ticker === 'VOO') return 'S&P 500'
   return ticker
 }

@@ -1,7 +1,7 @@
 /**
  * The app icon's spirit level, live. Like a real level, the bubble floats to the high end.
  *
- * - SSO (trend up, 2x): right end raised, bubble right, mint.
+ * - Leveraged mix (trend up, 2.5x): right end raised, bubble right, mint.
  * - VOO (defensive, 1x): left end raised, bubble left, cool blue.
  * - Each close toward a switch eases the tilt back toward level and the bubble toward centre;
  *   at `confirm` closes the rule flips and the level tips the other way.
@@ -22,7 +22,7 @@ type VialProps = { pending: number; confirm: number; riskOn?: boolean; className
 
 function describe(pending: number, confirm: number, riskOn?: boolean): string {
   if (riskOn === undefined) return 'Level'
-  const side = riskOn ? 'Tilted up: holding SSO' : 'Tilted down: holding VOO'
+  const side = riskOn ? 'Tilted up: holding the leveraged mix' : 'Tilted down: holding VOO'
   return pending ? `${side}, ${pending} of ${confirm} closes toward a switch` : side
 }
 
