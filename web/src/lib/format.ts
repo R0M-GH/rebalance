@@ -50,3 +50,8 @@ export function weekdaysBetween(from: string, to: string): number {
   }
   return n
 }
+
+/** "11:30 AM ET" */
+export function clock(date: Date): string {
+  return date.toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }) + ' ET'
+}

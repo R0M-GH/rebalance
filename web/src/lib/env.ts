@@ -18,6 +18,10 @@ export const env = {
   vapidPublicKey: () => process.env.VAPID_PUBLIC_KEY ?? '',
   vapidPrivateKey: () => process.env.VAPID_PRIVATE_KEY ?? '',
   appBaseUrl: () => process.env.APP_BASE_URL ?? 'https://rebalance.rohanmalla.com',
+  /** IAM role the production deployment assumes (Vercel OIDC) to start the AWS job. Empty = Sync now is off. */
+  syncRoleArn: () => process.env.SYNC_ROLE_ARN ?? '',
+  syncFunctionName: () => process.env.SYNC_FUNCTION_NAME ?? 'rebalance-v2-signal',
+  syncRegion: () => process.env.SYNC_REGION ?? 'us-east-1',
   sleeveAccountKinds: () =>
     (process.env.SLEEVE_ACCOUNT_KINDS ?? 'roth')
       .split(',')

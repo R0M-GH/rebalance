@@ -1,8 +1,10 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  Rebalance v2 - private job: after each close, compute the SSO/VOO signal, read Robinhood
-  positions (read-only allowlist), and POST a signed report to the web app. No public endpoint.
+  Rebalance v2 - private job: after each close, compute the trend signal, read Robinhood
+  positions (read-only allowlist), and POST a signed report to the web app. During market hours
+  (and when the app's "Sync now" asks) it also sends a live quote + fresh holdings. No public
+  endpoint: the app starts it through a role only its production deployment can assume (OIDC).
 
 Parameters:
   IngestUrl:
@@ -72,11 +74,53 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: cron(30 23 ? * MON-FRI *)
+        # Live checks every 30 min, 13:15-20:45 UTC: covers the whole session in EST and EDT.
+        Intraday:
+          Type: Schedule
+          Properties:
+            Schedule: cron(15/30 13-20 ? * MON-FRI *)
+            Input: '{"mode": "live"}'
+
+  # Vercel's OIDC issuer for the team (team "roms-projects-ae252737", project "rebalance"). Lets the app get short-lived AWS credentials: no keys stored.
+  VercelOidc:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://oidc.vercel.com/roms-projects-ae252737
+      ClientIdList: [https://vercel.com/roms-projects-ae252737]
+
+  # Assumable only by this project's production deployment; can only start this one function.
+  WebSyncRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: rebalance-web-sync
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref VercelOidc
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                oidc.vercel.com/roms-projects-ae252737:aud: https://vercel.com/roms-projects-ae252737
+                oidc.vercel.com/roms-projects-ae252737:sub: owner:roms-projects-ae252737:project:rebalance:environment:production
+      Policies:
+        - PolicyName: invoke-signal
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt SignalFunction.Arn
 
 Outputs:
   FunctionName:
     Value: !Ref SignalFunction
   IngestSecretArn:
     Value: !Ref IngestSecret
+  WebSyncRoleArn:
+    Description: Set as SYNC_ROLE_ARN on Vercel (production)
+    Value: !GetAtt WebSyncRole.Arn
   RobinhoodSecretArn:
     Value: !Ref RobinhoodSecret

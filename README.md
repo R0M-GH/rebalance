@@ -25,6 +25,13 @@ AWS Lambda (rebalance-v2)  --signed POST-->  Vercel app (rebalance.rohanmalla.co
   read-only Robinhood positions
 ```
 
+- **After the close** (4:30 pm ET, retry 6:30 pm): the day's signal from completed closes. The only run
+  that can change the rule or send a switch push.
+- **Every 30 min in market hours**, and when **Sync now** is tapped on Today: a fresh Robinhood sync plus
+  a live SPY quote and an "if it closed now" preview. It never changes the signal or pushes.
+  Sync now reaches AWS through Vercel OIDC: the production deployment assumes `rebalance-web-sync`,
+  which can only invoke this one function. No AWS keys on Vercel, no public endpoint on AWS.
+
 - **`infrastructure/v2/`**: SAM stack `rebalance-v2`. A scheduled Lambda (Python 3.13, arm64 zip) computes the
   signal, reads Robinhood through its MCP server with a read-only tool allowlist (`rebalance/sync/`), drops account
   numbers, and POSTs an HMAC-signed report (`rebalance/v2/`). The Robinhood token lives only in Secrets Manager.

@@ -6,7 +6,7 @@ import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth/session'
  * First line of defence only: pages and actions also call requireUserId().
  *
  * Public on purpose, each authenticating itself:
- *   /api/ingest  HMAC signature from the AWS Lambda
+ *   /api/ingest, /api/ingest/live  HMAC signature from the AWS Lambda
  *   /api/cron    bearer CRON_SECRET from Vercel Cron
  */
 const PUBLIC_PATHS = ['/login', '/api/ingest', '/api/cron']

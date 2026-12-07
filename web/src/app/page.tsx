@@ -5,17 +5,21 @@ import { Shell } from '@/components/shell'
 import { Hero } from '@/components/today/hero'
 import { HoldingsCard } from '@/components/today/holdings-card'
 import { PlanCard } from '@/components/today/plan-card'
+import { SyncBar } from '@/components/today/sync-bar'
 import { WatchCard } from '@/components/today/watch-card'
 import { Vial } from '@/components/vial'
 import { requireUserId } from '@/lib/auth'
 import { env } from '@/lib/env'
-import { marketDay, moment } from '@/lib/format'
+import { ago, marketDay, moment } from '@/lib/format'
 import { isHoldingsBehind, isSignalStale } from '@/lib/freshness'
 import { buildPlan, isSleeveTicker } from '@/lib/plan'
 import * as repo from '@/lib/repo'
 import { withDb } from '@/lib/db'
+import { isSyncConfigured } from '@/lib/sync'
 
 export const dynamic = 'force-dynamic'
+/** "Sync now" waits for the AWS job (usually 20-40 s). */
+export const maxDuration = 90
 
 const SYNC_NOTES: Record<string, string> = {
   reauth_required: 'Robinhood needs reconnecting, so holdings may be out of date.',
@@ -25,8 +29,15 @@ const SYNC_NOTES: Record<string, string> = {
 
 export default async function TodayPage() {
   await requireUserId()
-  const [signal, holdings, status, devices, days] = await withDb(() =>
-    Promise.all([repo.latestSignal(), repo.latestHoldings(), repo.syncStatus(), repo.countDevices(), repo.sleeveDays()])
+  const [signal, holdings, status, devices, days, live] = await withDb(() =>
+    Promise.all([
+      repo.latestSignal(),
+      repo.latestHoldings(),
+      repo.syncStatus(),
+      repo.countDevices(),
+      repo.sleeveDays(),
+      repo.latestLive(),
+    ])
   )
 
   if (!signal) {
@@ -73,6 +84,7 @@ export default async function TodayPage() {
         </p>
       )}
       <Hero signal={signal} />
+      <SyncBar syncedLabel={ago(holdings?.synced_at ?? null)} isConfigured={isSyncConfigured()} />
       <PlanCard
         plan={plan}
         planKey={planKey}
@@ -88,7 +100,7 @@ export default async function TodayPage() {
           </Link>
         </p>
       )}
-      <WatchCard signal={signal} />
+      <WatchCard signal={signal} live={live} />
       {sleeveAccounts.length > 0 && <GrowthCard days={days} accounts={sleeveAccounts} prices={signal.prices} />}
       {sleeveAccounts.length > 0 && holdings && (
         <HoldingsCard accounts={sleeveAccounts} prices={signal.prices} syncedAt={holdings.synced_at} />

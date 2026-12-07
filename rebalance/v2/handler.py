@@ -1,5 +1,10 @@
 """Scheduled Lambda (v2): trend signal + Robinhood read sync -> signed POST to the web app.
 
+Two modes, picked by the event:
+  {} (after-close schedule)   the day's signal from completed closes + holdings -> /api/ingest
+  {"mode": "live"}            intraday schedule or the app's "Sync now": holdings + a live quote and
+                              an "if it closed now" preview -> /api/ingest/live. Never changes the signal.
+
 Env:
   INGEST_URL            https://rebalance.rohanmalla.com/api/ingest
   INGEST_SECRET_ARN     Secrets Manager secret holding the HMAC key (string)
@@ -23,6 +28,7 @@ from rebalance.strategy.trend_switch import (
 )
 from rebalance.v2.holdings import account_ref, build_account, is_active, list_accounts, with_unique_names
 from rebalance.v2.ingest import post_payload
+from rebalance.v2.live import build_live, fetch_intraday
 from rebalance.v2.market import completed_closes, fetch_closes
 
 logger = logging.getLogger(__name__)
@@ -119,7 +125,36 @@ def build_payload() -> dict[str, Any]:
     }
 
 
+def build_live_payload() -> dict[str, Any]:
+    live: dict[str, Any] | None = None
+    try:
+        closes = fetch_closes(["SPY"])
+        live = build_live(completed_closes(closes["SPY"]), fetch_intraday(PRICE_TICKERS))
+    except Exception:  # noqa: BLE001 - a quote failure must not block the holdings sync
+        logger.exception("live quote failed")
+    holdings, sync_error = read_holdings()
+    return {
+        "version": PAYLOAD_VERSION,
+        "kind": "live",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "live": live,
+        "holdings": holdings,
+        "sync_error": sync_error,
+    }
+
+
+def live_url(ingest_url: str) -> str:
+    return ingest_url.rstrip("/") + "/live"
+
+
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    if (event or {}).get("mode") == "live":
+        payload = build_live_payload()
+        result = post_payload(live_url(os.environ["INGEST_URL"]), _secret("INGEST_SECRET_ARN"), payload)
+        logger.info("live: %s", result)
+        live = payload["live"] or {}
+        return {"mode": "live", "spy": live.get("spy"), "sync_error": payload["sync_error"], "ingest": result}
+
     payload = build_payload()
     result = post_payload(os.environ["INGEST_URL"], _secret("INGEST_SECRET_ARN"), payload)
     logger.info("ingested: %s", result)

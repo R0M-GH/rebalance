@@ -1,14 +1,15 @@
 import { TrendChart } from '@/components/trend-chart'
 import { earliestSwitch } from '@/lib/freshness'
-import { marketDay } from '@/lib/format'
+import { clock, marketDay } from '@/lib/format'
+import { isFresh, previewSentence } from '@/lib/live'
 import { currentMix, mixTickers, otherMix } from '@/lib/mix'
-import type { StoredSignal } from '@/lib/repo'
+import type { StoredLive, StoredSignal } from '@/lib/repo'
 
 const usd2 = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const shortDay = (iso: string) => marketDay(iso, { weekday: 'short', month: 'short', day: 'numeric' })
 
 /** Six-month chart plus the one number that matters for tomorrow: the price the next close must beat. */
-export function WatchCard({ signal }: { signal: StoredSignal }) {
+export function WatchCard({ signal, live }: { signal: StoredSignal; live: StoredLive | null }) {
   const { pending_days: pending, confirm_days: confirm, risk_on: riskOn, line_next: line } = signal
   const next = mixTickers(otherMix(signal))
   const held = mixTickers(currentMix(signal))
@@ -16,6 +17,7 @@ export function WatchCard({ signal }: { signal: StoredSignal }) {
   const dotColor = riskOn ? 'bg-cool' : 'bg-mint' // the fund the count is moving toward
   const remaining = confirm - pending
   const earliest = earliestSwitch(signal.as_of, remaining)
+  const showLive = live?.preview != null && isFresh(live.quote_at)
 
   return (
     <section className="card p-5">
@@ -43,6 +45,15 @@ export function WatchCard({ signal }: { signal: StoredSignal }) {
             )}
           </div>
         </div>
+      )}
+
+      {showLive && (
+        <p className="mt-3 rounded-2xl bg-surface-2 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted">
+          <span className="label mr-1.5 text-act">Live</span>
+          SPY <span className="font-mono text-fg">{usd2(live!.spy)}</span> at {clock(live!.quote_at)},{' '}
+          {live!.spy > live!.line ? 'above' : 'below'} the line. If it closed here,{' '}
+          {previewSentence(signal, live!.preview!, next, held)}
+        </p>
       )}
 
       <p className="mt-3 text-[14px] leading-relaxed text-muted">

@@ -1,6 +1,6 @@
 import 'server-only'
 import { sql } from '@/lib/db'
-import type { Account, Flip, Payload, Signal, Trend } from '@/lib/ingest/schema'
+import type { Account, Flip, Live, LivePayload, Payload, Signal, Trend } from '@/lib/ingest/schema'
 import { nextSleeveDay, type SleeveDay } from '@/lib/ledger'
 import { currentMix } from '@/lib/mix'
 import type { PushDevice } from '@/lib/notify/webpush'
@@ -14,6 +14,7 @@ export type StoredSignal = Signal & {
   line_next: number | null
   trend: Trend | null
 }
+export type StoredLive = Omit<Live, 'at'> & { quote_at: Date; received_at: Date }
 export type StoredHoldings = { synced_at: Date; source: string; accounts: Account[] }
 export type SyncStatus = {
   last_ingest_at: Date | null
@@ -198,4 +199,45 @@ export async function setTradeMark(planKey: string, account: string, step: numbe
   } else {
     await sql()`delete from rebalance.trade_marks where plan_key = ${planKey} and account = ${account} and step = ${step}`
   }
+}
+
+/** Stores a live check: the quote (if any) and fresh holdings. Never touches the signal or the ledger. */
+export async function saveLive(p: LivePayload): Promise<void> {
+  await sql().begin(async (tx) => {
+    if (p.live) {
+      const l = p.live
+      await tx`
+        insert into rebalance.live_quote (id, received_at, quote_at, spy, line, prices, preview)
+        values (1, now(), ${l.at}, ${l.spy}, ${l.line}, ${tx.json(l.prices)}, ${l.preview ? tx.json(l.preview) : null})
+        on conflict (id) do update set
+          received_at = now(), quote_at = excluded.quote_at, spy = excluded.spy, line = excluded.line,
+          prices = excluded.prices, preview = excluded.preview`
+    }
+    if (p.holdings) {
+      await tx`
+        insert into rebalance.holdings (synced_at, source, accounts)
+        values (${p.holdings.synced_at}, ${p.holdings.source}, ${tx.json(p.holdings.accounts)})`
+    }
+    await tx`
+      update rebalance.sync_status set
+        last_sync_ok_at = case when ${p.holdings != null} then now() else last_sync_ok_at end,
+        last_sync_error = ${p.sync_error},
+        last_sync_error_at = case when ${p.sync_error != null} then now() else last_sync_error_at end
+      where id = 1`
+  })
+}
+
+export async function latestLive(): Promise<StoredLive | null> {
+  const [row] = await sql()<StoredLive[]>`
+    select received_at, quote_at, spy, line, prices, preview from rebalance.live_quote where id = 1`
+  return row ?? null
+}
+
+/** Claims a manual sync slot: true at most once per `seconds`, even with two taps at once. */
+export async function claimManualSync(seconds: number): Promise<boolean> {
+  const rows = await sql()`
+    update rebalance.sync_status set last_manual_sync_at = now()
+    where id = 1 and (last_manual_sync_at is null or last_manual_sync_at < now() - make_interval(secs => ${seconds}))
+    returning id`
+  return rows.length === 1
 }

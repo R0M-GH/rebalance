@@ -83,6 +83,33 @@ export const payloadSchema = z.object({
   sync_error: z.enum(['not_configured', 'reauth_required', 'sync_failed']).nullable(),
 })
 
+/** Mirror of rebalance/v2/handler.py::build_live_payload: intraday check, never changes the signal. */
+export const livePayloadSchema = z.object({
+  version: z.literal(1),
+  kind: z.literal('live'),
+  generated_at: z.string().datetime({ offset: true }),
+  live: z
+    .object({
+      at: z.string().datetime({ offset: true }),
+      spy: finite,
+      line: finite,
+      prices: z.record(ticker, finite),
+      preview: z
+        .object({
+          risk_on: z.boolean(),
+          pending_days: z.number().int().min(0).max(50),
+          flips: z.boolean(),
+          spy_vs_ma_pct: finite,
+        })
+        .nullable(),
+    })
+    .nullable(),
+  holdings: payloadSchema.shape.holdings,
+  sync_error: payloadSchema.shape.sync_error,
+})
+
+export type LivePayload = z.infer<typeof livePayloadSchema>
+export type Live = NonNullable<LivePayload['live']>
 export type Signal = z.infer<typeof signalSchema>
 export type Flip = z.infer<typeof flipSchema>
 export type Trend = z.infer<typeof trendSchema>
