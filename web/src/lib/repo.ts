@@ -45,10 +45,10 @@ export async function latestSignal(): Promise<StoredSignal | null> {
 }
 
 /** The latest stored day strictly before `asOf` (the comparison point for a flip). */
-export async function signalBefore(asOf: string): Promise<Pick<Signal, 'as_of' | 'risk_on'> | null> {
-  const [row] = await sql()<{ as_of: Date; risk_on: boolean }[]>`
-    select as_of, risk_on from rebalance.signal_days where as_of < ${asOf} order by as_of desc limit 1`
-  return row ? { as_of: isoDate(row.as_of)!, risk_on: row.risk_on } : null
+export async function signalBefore(asOf: string): Promise<Pick<Signal, 'as_of' | 'risk_on' | 'tier'> | null> {
+  const [row] = await sql()<{ as_of: Date; risk_on: boolean; tier: Signal['tier'] }[]>`
+    select as_of, risk_on, tier from rebalance.signal_days where as_of < ${asOf} order by as_of desc limit 1`
+  return row ? { as_of: isoDate(row.as_of)!, risk_on: row.risk_on, tier: row.tier ?? null } : null
 }
 
 export async function recentSignals(limit = 30): Promise<StoredSignal[]> {
@@ -84,18 +84,21 @@ export async function saveIngest(p: Payload, sleeveKinds: string[]): Promise<Syn
     await tx`
       insert into rebalance.signal_days
         (as_of, risk_on, hold_ticker, pending_days, confirm_days, spy_close, spy_ma200, spy_vs_ma_pct, last_flip_date, prices, flips,
-         line_next, trend, mix_on, mix_off)
+         line_next, trend, mix_on, mix_off, mix_mid, mix, tier, calm, vol20, vol_limit, vol_pending)
       values
         (${s.as_of}, ${s.risk_on}, ${s.hold_ticker}, ${s.pending_days}, ${s.confirm_days}, ${s.spy_close}, ${s.spy_ma200},
          ${s.spy_vs_ma_pct}, ${s.last_flip_date}, ${tx.json(p.prices)}, ${tx.json(p.flips)},
          ${s.line_next ?? null}, ${trend ? tx.json(trend) : null}, ${s.mix_on ? tx.json(s.mix_on) : null},
-         ${s.mix_off ? tx.json(s.mix_off) : null})
+         ${s.mix_off ? tx.json(s.mix_off) : null}, ${s.mix_mid ? tx.json(s.mix_mid) : null}, ${s.mix ? tx.json(s.mix) : null},
+         ${s.tier ?? null}, ${s.calm ?? null}, ${s.vol20 ?? null}, ${s.vol_limit ?? null}, ${s.vol_pending ?? null})
       on conflict (as_of) do update set
         received_at = now(), risk_on = excluded.risk_on, hold_ticker = excluded.hold_ticker,
         pending_days = excluded.pending_days, confirm_days = excluded.confirm_days, spy_close = excluded.spy_close,
         spy_ma200 = excluded.spy_ma200, spy_vs_ma_pct = excluded.spy_vs_ma_pct, last_flip_date = excluded.last_flip_date,
         prices = excluded.prices, flips = excluded.flips, line_next = excluded.line_next, trend = excluded.trend,
-        mix_on = excluded.mix_on, mix_off = excluded.mix_off`
+        mix_on = excluded.mix_on, mix_off = excluded.mix_off, mix_mid = excluded.mix_mid, mix = excluded.mix,
+        tier = excluded.tier, calm = excluded.calm, vol20 = excluded.vol20, vol_limit = excluded.vol_limit,
+        vol_pending = excluded.vol_pending`
 
     if (p.holdings) {
       await tx`

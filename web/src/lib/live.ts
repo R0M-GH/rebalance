@@ -12,7 +12,7 @@ type Now = { risk_on: boolean; pending_days: number; confirm_days: number }
 export const LIVE_FRESH_MS = 90 * 60_000
 
 export function previewSentence(now: Now, preview: Preview, nextLabel: string, heldLabel: string): string {
-  if (preview.flips) return `the rule would switch to ${nextLabel} (close ${now.confirm_days} of ${now.confirm_days}).`
+  if (preview.flips) return `the rule would switch to ${nextLabel}.`
   if (preview.pending_days > now.pending_days) {
     return `the count would go to ${preview.pending_days} of ${now.confirm_days} toward ${nextLabel}.`
   }

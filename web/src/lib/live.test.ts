@@ -20,7 +20,7 @@ describe('previewSentence', () => {
 
   test('the fifth close would switch', () => {
     const s = previewSentence({ ...now, pending_days: 4 }, preview({ risk_on: true, flips: true }), 'UPRO + VOO', 'VOO')
-    expect(s).toBe('the rule would switch to UPRO + VOO (close 5 of 5).')
+    expect(s).toBe('the rule would switch to UPRO + VOO.')
   })
 
   test('a close back on the held side would reset the count', () => {

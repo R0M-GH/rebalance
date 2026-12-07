@@ -21,8 +21,10 @@ def _bars(day: str, spy: float) -> pd.DataFrame:
 def test_a_close_below_the_line_would_start_the_count():
     closes = _closes(list(np.linspace(80, 100, 220)) + [110.0] * 5)  # risk-on, well above the 200-day
     out = if_closed_now(closes, 50.0)
-    assert out == {"risk_on": True, "pending_days": 1, "flips": False, "spy_vs_ma_pct": pytest.approx(out["spy_vs_ma_pct"])}
+    assert out["risk_on"] is True and out["pending_days"] == 1
     assert out["spy_vs_ma_pct"] < 0
+    # One close can't change the tier: both signals need 5 in a row.
+    assert out["flips"] is False and out["tier"] in ("up", "turbulent")
 
 
 def test_the_fifth_close_would_flip():

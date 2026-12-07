@@ -2,7 +2,7 @@ import { TrendChart } from '@/components/trend-chart'
 import { earliestSwitch } from '@/lib/freshness'
 import { clock, marketDay } from '@/lib/format'
 import { isFresh, previewSentence } from '@/lib/live'
-import { currentMix, mixTickers, otherMix } from '@/lib/mix'
+import { currentMix, mixAfterTrendFlip, mixForTier, mixTickers } from '@/lib/mix'
 import type { StoredLive, StoredSignal } from '@/lib/repo'
 
 const usd2 = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -11,13 +11,14 @@ const shortDay = (iso: string) => marketDay(iso, { weekday: 'short', month: 'sho
 /** Six-month chart plus the one number that matters for tomorrow: the price the next close must beat. */
 export function WatchCard({ signal, live }: { signal: StoredSignal; live: StoredLive | null }) {
   const { pending_days: pending, confirm_days: confirm, risk_on: riskOn, line_next: line } = signal
-  const next = mixTickers(otherMix(signal))
+  const next = mixTickers(mixAfterTrendFlip(signal))
   const held = mixTickers(currentMix(signal))
   const towardSide = riskOn ? 'below' : 'above'
   const dotColor = riskOn ? 'bg-cool' : 'bg-mint' // the fund the count is moving toward
   const remaining = confirm - pending
   const earliest = earliestSwitch(signal.as_of, remaining)
   const showLive = live?.preview != null && isFresh(live.quote_at)
+  const previewTarget = live?.preview?.tier ? mixTickers(mixForTier(signal, live.preview.tier)) : next
 
   return (
     <section className="card p-5">
@@ -52,9 +53,11 @@ export function WatchCard({ signal, live }: { signal: StoredSignal; live: Stored
           <span className="label mr-1.5 text-act">Live</span>
           SPY <span className="font-mono text-fg">{usd2(live!.spy)}</span> at {clock(live!.quote_at)},{' '}
           {live!.spy > live!.line ? 'above' : 'below'} the line. If it closed here,{' '}
-          {previewSentence(signal, live!.preview!, next, held)}
+          {previewSentence(signal, live!.preview!, previewTarget, held)}
         </p>
       )}
+
+      {signal.vol20 != null && <SwingsLine signal={signal} />}
 
       <p className="mt-3 text-[14px] leading-relaxed text-muted">
         {pending === 0 ? (
@@ -84,5 +87,33 @@ export function WatchCard({ signal, live }: { signal: StoredSignal; live: Stored
         )}
       </p>
     </section>
+  )
+}
+
+/** The second signal: how violent the last 20 sessions were, against the limit for holding leverage. */
+function SwingsLine({ signal }: { signal: StoredSignal }) {
+  const vol = signal.vol20!
+  const limit = Math.round(signal.vol_limit ?? 25)
+  const calm = signal.calm !== false
+  const pending = signal.vol_pending ?? 0
+  const upMix = mixTickers(mixForTier(signal, 'up'))
+  const midMix = mixTickers(mixForTier(signal, 'turbulent'))
+  let text: string
+  if (signal.risk_on) {
+    text = calm
+      ? `Under the limit, so leverage stays on. ${signal.confirm_days} closes over it would move to ${midMix}.`
+      : `Over the limit, so no leverage: ${signal.confirm_days} closes under it would move back to ${upMix}.`
+  } else {
+    text = calm
+      ? `If the trend turns up, the rule buys ${upMix}.`
+      : `If the trend turns up while swings are this high, the rule buys ${midMix} (no leverage yet).`
+  }
+  return (
+    <p className="mt-3 text-[13px] leading-relaxed text-muted">
+      <span className="label mr-1.5">Swings</span>
+      <span className={`font-mono ${calm ? 'text-fg' : 'text-act'}`}>{vol.toFixed(1)}%</span>
+      {` a year over 20 days (limit ${limit}%). ${text}`}
+      {pending > 0 && ` ${pending} of ${signal.confirm_days} closes toward ${calm ? 'turbulent' : 'calm'}.`}
+    </p>
   )
 }

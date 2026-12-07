@@ -1,27 +1,41 @@
-"""Trend switch: hold 2.5x the S&P (75% UPRO + 25% VOO) in uptrends, 1x S&P (VOO) otherwise. Never cash.
+"""Rule F, three tiers. Two daily signals decide what the Roth's S&P money holds:
 
-The S&P (SPY closes) must close on the other side of its 200-day average for
-``confirm_days`` sessions in a row before the rule flips. Researched in
-``scripts/aggressive_compare.py`` (strategy "F") and ``scripts/high_risk_compare.py``;
-the 2.5x mix replaced 2x SSO on 2026-12-06.
+  trend  - SPY closes above its 200-day average (5 closes in a row to change)
+  calm   - SPY's daily swings over the last 20 sessions, annualized, below 25% (5 closes to change)
+
+  uptrend + calm        75% UPRO + 25% VOO   2.5x the S&P
+  uptrend + turbulent   100% VOO             1x
+  downtrend             50% VOO + 50% SGOV   0.5x (SGOV = 0-3 month T-bills)
+
+Leverage only pays while markets are calm: its cost grows with the square of the swings. The trend
+signal keeps leverage out of long declines; the swing signal takes it off within days when an
+uptrend turns violent (COVID's swings spiked two weeks before its 200-day break).
+Research: scripts/trend_evidence.py (1928-1998 out of sample, 36 exposure combinations, 12 swing
+settings). History: 2x SSO / VOO from 2026-12-01; 2.5x / VOO 2026-12-06; three tiers 2026-12-07.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 MA_WINDOW = 200
 CONFIRM_DAYS = 5
-LEVERAGED_TICKER = "UPRO"
-UNLEVERED_TICKER = "VOO"
-# What the sleeve holds on each side of the switch (weights sum to 1). Bought at each switch and
-# left to drift until the next one. 0.75 x 3 + 0.25 x 1 = 2.5x the S&P.
-MIX_ON: dict[str, float] = {LEVERAGED_TICKER: 0.75, UNLEVERED_TICKER: 0.25}
-MIX_OFF: dict[str, float] = {UNLEVERED_TICKER: 1.0}
+VOL_WINDOW = 20
+VOL_LIMIT = 0.25
+TRADING_DAYS = 252
+
+Tier = Literal["up", "turbulent", "down"]
+# What the sleeve holds in each tier (weights sum to 1). Bought at each change, left to drift between.
+MIX_UP: dict[str, float] = {"UPRO": 0.75, "VOO": 0.25}
+MIX_TURBULENT: dict[str, float] = {"VOO": 1.0}
+MIX_DOWN: dict[str, float] = {"VOO": 0.5, "SGOV": 0.5}
+MIXES: dict[str, dict[str, float]] = {"up": MIX_UP, "turbulent": MIX_TURBULENT, "down": MIX_DOWN}
+# Kept for callers that think in two sides: the trend's "on" and "off" targets.
+MIX_ON, MIX_OFF = MIX_UP, MIX_DOWN
 
 
 @dataclass(frozen=True)
@@ -29,24 +43,51 @@ class TrendState:
     """Where the rule stands after the latest close."""
 
     as_of: str
-    risk_on: bool
-    hold_ticker: str
+    risk_on: bool  # the trend signal (SPY vs its 200-day average)
+    hold_ticker: str  # largest fund in the current mix
     spy_close: float
     spy_ma200: float
     spy_vs_ma_pct: float
-    pending_days: int
+    pending_days: int  # closes counted toward a trend change
     confirm_days: int
-    last_flip_date: str | None
+    last_flip_date: str | None  # last tier change (trend or swings)
     ma_window: int
     # The next close decides the count against this exact price: a close of c is above the
     # new 200-day average (S199 + c) / 200 exactly when c > S199 / 199, the mean of the last 199 closes.
     line_next: float | None = None
-    # Target weights in uptrends and downtrends; the current one is ``mix_on if risk_on else mix_off``.
-    mix_on: dict[str, float] | None = None
-    mix_off: dict[str, float] | None = None
+    mix_on: dict[str, float] | None = None  # uptrend + calm
+    mix_off: dict[str, float] | None = None  # downtrend
+    mix_mid: dict[str, float] | None = None  # uptrend + turbulent
+    mix: dict[str, float] | None = None  # what the rule holds now
+    tier: Tier | None = None
+    calm: bool | None = None  # the swing signal (confirmed)
+    vol20: float | None = None  # % a year, last 20 sessions
+    vol_limit: float | None = None  # % a year
+    vol_pending: int | None = None  # closes counted toward a swing-signal change
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _confirm(flags: np.ndarray, valid: np.ndarray, confirm_days: int) -> tuple[np.ndarray, np.ndarray]:
+    """Debounced state: it changes only after ``confirm_days`` flags in a row disagree with it. Starts True."""
+    if confirm_days < 1:
+        raise ValueError("confirm_days must be >= 1")
+    state = np.full(len(flags), np.nan)
+    pending = np.zeros(len(flags), dtype=int)
+    on, run = True, 0
+    for i in range(len(flags)):
+        if not valid[i]:
+            continue
+        if bool(flags[i]) != on:
+            run += 1
+            if run >= confirm_days:
+                on, run = not on, 0
+        else:
+            run = 0
+        state[i] = 1.0 if on else 0.0
+        pending[i] = run
+    return state, pending
 
 
 def confirm_gate(
@@ -55,31 +96,34 @@ def confirm_gate(
     ma_window: int = MA_WINDOW,
     confirm_days: int = CONFIRM_DAYS,
 ) -> pd.DataFrame:
-    """Run the state machine over a close series.
-
-    Returns a frame with ``ma``, ``risk_on`` (1.0/0.0, NaN until the MA exists) and
-    ``pending`` (consecutive closes against the current state).
-    """
-    if confirm_days < 1:
-        raise ValueError("confirm_days must be >= 1")
+    """Trend signal over a close series: ``ma``, ``risk_on`` (1.0/0.0, NaN until the MA exists), ``pending``."""
     ma = closes.rolling(ma_window, min_periods=ma_window).mean()
-    above = (closes > ma).to_numpy()
-    valid = ma.notna().to_numpy()
-    state = np.full(len(closes), np.nan)
-    pending = np.zeros(len(closes), dtype=int)
-    on, run = True, 0
-    for i in range(len(closes)):
-        if not valid[i]:
-            continue
-        if bool(above[i]) != on:
-            run += 1
-            if run >= confirm_days:
-                on, run = not on, 0
-        else:
-            run = 0
-        state[i] = 1.0 if on else 0.0
-        pending[i] = run
+    state, pending = _confirm((closes > ma).to_numpy(), ma.notna().to_numpy(), confirm_days)
     return pd.DataFrame({"ma": ma, "risk_on": state, "pending": pending}, index=closes.index)
+
+
+def realized_vol(closes: pd.Series, window: int = VOL_WINDOW) -> pd.Series:
+    """Annualized standard deviation of daily returns over the last ``window`` sessions (0.25 = 25%)."""
+    return closes.pct_change().rolling(window, min_periods=window).std() * np.sqrt(TRADING_DAYS)
+
+
+def calm_gate(
+    closes: pd.Series,
+    *,
+    limit: float = VOL_LIMIT,
+    window: int = VOL_WINDOW,
+    confirm_days: int = CONFIRM_DAYS,
+) -> pd.DataFrame:
+    """Swing signal: ``vol``, ``calm`` (1.0/0.0, NaN until enough history), ``pending``."""
+    vol = realized_vol(closes, window)
+    state, pending = _confirm((vol < limit).to_numpy(), vol.notna().to_numpy(), confirm_days)
+    return pd.DataFrame({"vol": vol, "calm": state, "pending": pending}, index=closes.index)
+
+
+def tiers(risk_on: pd.Series, calm: pd.Series) -> pd.Series:
+    """'up' / 'turbulent' / 'down' per day (None while either signal is still warming up)."""
+    out = np.where(risk_on == 1.0, np.where(calm == 1.0, "up", "turbulent"), "down")
+    return pd.Series(out, index=risk_on.index, dtype=object).where(risk_on.notna() & calm.notna())
 
 
 def compute_trend_state(
@@ -87,34 +131,40 @@ def compute_trend_state(
     *,
     ma_window: int = MA_WINDOW,
     confirm_days: int = CONFIRM_DAYS,
-    leveraged: str = LEVERAGED_TICKER,
-    unlevered: str = UNLEVERED_TICKER,
 ) -> TrendState:
     """Latest state of the rule. ``closes`` must be completed daily closes only."""
     closes = closes.dropna().astype(float)
     if len(closes) < ma_window + confirm_days:
         raise ValueError(f"need at least {ma_window + confirm_days} closes, got {len(closes)}")
     gate = confirm_gate(closes, ma_window=ma_window, confirm_days=confirm_days)
-    last = gate.iloc[-1]
-    risk_on = bool(last["risk_on"] == 1.0)
-    flips = gate["risk_on"].dropna().diff().fillna(0) != 0
-    flip_dates = gate.index[flips.reindex(gate.index, fill_value=False)]
-    close = float(closes.iloc[-1])
-    ma = float(last["ma"])
+    swings = calm_gate(closes, confirm_days=confirm_days)
+    tier_by_day = tiers(gate["risk_on"], swings["calm"]).dropna()
+    changes = tier_by_day.index[tier_by_day.ne(tier_by_day.shift()) & tier_by_day.shift().notna()]
+    last, last_swing = gate.iloc[-1], swings.iloc[-1]
+    tier: Tier = tier_by_day.iloc[-1]
+    mix = MIXES[tier]
+    close, ma = float(closes.iloc[-1]), float(last["ma"])
     return TrendState(
         as_of=str(pd.Timestamp(closes.index[-1]).date()),
-        risk_on=risk_on,
-        hold_ticker=leveraged if risk_on else unlevered,
+        risk_on=bool(last["risk_on"] == 1.0),
+        hold_ticker=max(mix, key=mix.get),
         spy_close=close,
         spy_ma200=ma,
         spy_vs_ma_pct=(close / ma - 1.0) * 100.0,
         pending_days=int(last["pending"]),
         confirm_days=confirm_days,
-        last_flip_date=str(pd.Timestamp(flip_dates[-1]).date()) if len(flip_dates) else None,
+        last_flip_date=str(pd.Timestamp(changes[-1]).date()) if len(changes) else None,
         ma_window=ma_window,
         line_next=float(closes.iloc[-(ma_window - 1) :].mean()),
-        mix_on=dict(MIX_ON),
-        mix_off=dict(MIX_OFF),
+        mix_on=dict(MIX_UP),
+        mix_off=dict(MIX_DOWN),
+        mix_mid=dict(MIX_TURBULENT),
+        mix=dict(mix),
+        tier=tier,
+        calm=bool(last_swing["calm"] == 1.0),
+        vol20=float(last_swing["vol"]) * 100.0,
+        vol_limit=VOL_LIMIT * 100.0,
+        vol_pending=int(last_swing["pending"]),
     )
 
 

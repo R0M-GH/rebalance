@@ -1,18 +1,29 @@
 # Rebalance
 
-A private, read-only system that tells me when to switch the S&P money in my Roth IRA between
-a **2.5x mix** (75% UPRO, the 3x S&P fund, + 25% VOO) and plain **VOO** (1x). It never trades;
-I place the trades myself.
+A private, read-only system that tells me what the S&P money in my Roth IRA should hold, and when
+to switch. It never trades; I place the trades myself.
 
-## The rule (Rule F)
+## The rule (Rule F, three tiers)
 
-- Hold **75% UPRO + 25% VOO** (2.5x the S&P) while SPY closes above its 200-day moving average.
-- Switch to **100% VOO** after SPY closes on the other side **5 days in a row** (and back the same way).
+Two daily signals, each needing **5 closes in a row** to change:
+
+- **Trend:** SPY above or below its 200-day moving average.
+- **Swings:** SPY's daily moves over the last 20 sessions, annualized, below or above **25% a year**.
+
+| Tier | Holds | Exposure |
+|---|---|---|
+| Uptrend, calm | 75% UPRO + 25% VOO | 2.5x the S&P |
+| Uptrend, turbulent | 100% VOO | 1x |
+| Downtrend | 50% VOO + 50% SGOV (0-3 month T-bills) | 0.5x |
+
+- Leverage only pays while markets are calm; the swing signal takes it off within days of a violent
+  turn, the trend signal keeps it off through long declines.
 - Between switches the mix drifts; the app only asks for a rebalance if a fund is more than 15 points off target.
-- Never sit in cash: idle cash in the Roth goes into the mix the rule holds.
-- The mixes are `MIX_ON` / `MIX_OFF` in `trend_switch.py`; the Lambda sends them with every signal. Until
-  2026-12-06 the rule held 2x SSO instead (the app still reads those older days correctly).
-- Only the Roth's S&P fund is managed. Other positions (QLD, SMH, ...) and other accounts are left alone.
+- Idle cash in the Roth goes into the current mix. Only the Roth's S&P money is managed; other positions
+  (QLD, SMH, ...) and other accounts are left alone.
+- Evidence (`scripts/trend_evidence.py`): tested on 1928-1998, data never used to choose it, plus 36
+  exposure combinations and 12 swing settings. A one-day crash still hits the 2.5x tier hard.
+- History: 2x SSO / VOO from 2026-12-01, 2.5x / VOO on 2026-12-06, three tiers from 2026-12-07.
 
 Code: `rebalance/strategy/trend_switch.py` (tests in `tests/test_trend_switch.py`).
 

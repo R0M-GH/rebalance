@@ -1,14 +1,21 @@
 import { Vial } from '@/components/vial'
 import { fundName, marketDay, pct } from '@/lib/format'
-import { currentMix, leverageText, mixEntries, mixTickers, otherMix } from '@/lib/mix'
+import { currentMix, leverageText, mixAfterTrendFlip, mixEntries, mixTickers, tierOf } from '@/lib/mix'
 import type { StoredSignal } from '@/lib/repo'
+
+const TIER_STYLE = {
+  up: { label: '▲ Uptrend, calm', color: 'text-mint' },
+  turbulent: { label: '◆ Uptrend, turbulent', color: 'text-act' },
+  down: { label: '▼ Downtrend', color: 'text-cool' },
+} as const
 
 /** What to hold, the live level, and one sentence of why. */
 export function Hero({ signal }: { signal: StoredSignal }) {
   const mix = currentMix(signal)
   const entries = mixEntries(mix)
   const held = mixTickers(mix)
-  const next = mixTickers(otherMix(signal))
+  const next = mixTickers(mixAfterTrendFlip(signal))
+  const tier = tierOf(signal)
   const lead = entries[0]![0]
   const detail = entries.length > 1 ? entries.map(([t, w]) => `${Math.round(w * 100)}% ${t}`).join(' · ') : fundName(lead)
   const since = signal.last_flip_date ? marketDay(signal.last_flip_date, { month: 'short', day: 'numeric', year: 'numeric' }) : null
@@ -17,8 +24,8 @@ export function Hero({ signal }: { signal: StoredSignal }) {
     <section className="card overflow-hidden p-5">
       <div className="flex items-center gap-2">
         <p className="label">Hold</p>
-        <span className={`text-[11px] font-semibold uppercase tracking-wide ${signal.risk_on ? 'text-mint' : 'text-cool'}`}>
-          {signal.risk_on ? `▲ Leveraged · ${leverageText(mix)}` : `▼ Defensive · ${leverageText(mix)}`}
+        <span className={`text-[11px] font-semibold uppercase tracking-wide ${TIER_STYLE[tier].color}`}>
+          {TIER_STYLE[tier].label} · {leverageText(mix)}
         </span>
       </div>
       <div className="mt-1 flex items-end justify-between gap-4">

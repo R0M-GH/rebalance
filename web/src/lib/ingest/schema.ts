@@ -11,6 +11,8 @@ const mixSchema = z
   .refine((m) => Object.keys(m).length >= 1 && Object.keys(m).length <= 4, { message: 'a mix holds 1 to 4 funds' })
   .refine((m) => Math.abs(Object.values(m).reduce((a, b) => a + b, 0) - 1) < 1e-6, { message: 'mix weights must sum to 1' })
 
+const tierSchema = z.enum(['up', 'turbulent', 'down'])
+
 export const signalSchema = z.object({
   as_of: isoDate,
   risk_on: z.boolean(),
@@ -27,6 +29,15 @@ export const signalSchema = z.object({
   /** Target weights in uptrends / downtrends, e.g. {UPRO: 0.75, VOO: 0.25}. Absent before the 2.5x rule. */
   mix_on: mixSchema.nullable().optional(),
   mix_off: mixSchema.nullable().optional(),
+  /** Three tiers (from 2026-12-07): the uptrend + turbulent mix, the current mix and tier, and the swing signal. */
+  mix_mid: mixSchema.nullable().optional(),
+  mix: mixSchema.nullable().optional(),
+  tier: tierSchema.nullable().optional(),
+  calm: z.boolean().nullable().optional(),
+  /** Daily swings over the last 20 sessions, % a year, and the calm limit. */
+  vol20: finite.nullable().optional(),
+  vol_limit: finite.nullable().optional(),
+  vol_pending: z.number().int().min(0).max(50).nullable().optional(),
 })
 
 export const flipSchema = z.object({
@@ -100,6 +111,10 @@ export const livePayloadSchema = z.object({
           pending_days: z.number().int().min(0).max(50),
           flips: z.boolean(),
           spy_vs_ma_pct: finite,
+          tier: tierSchema.optional(),
+          calm: z.boolean().optional(),
+          vol_pending: z.number().int().min(0).max(50).optional(),
+          vol20: finite.optional(),
         })
         .nullable(),
     })

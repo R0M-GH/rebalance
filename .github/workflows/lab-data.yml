@@ -30,7 +30,7 @@ jobs:
           python3 - <<'PY'
           import json, datetime
           d = json.load(open("web/src/data/lab.json"))
-          assert len(d["strategies"]) == 8, "strategy count changed"
+          assert len(d["strategies"]) == 9, "strategy count changed"
           assert all(len(v) == len(d["months"]) for v in d["monthly"].values()), "ragged monthly data"
           through = datetime.date.fromisoformat(d["through"])
           assert (datetime.date.today() - through).days < 70, f"data ends {through}"

@@ -1,4 +1,4 @@
-"""Tests for the 2.5x (UPRO + VOO) / VOO trend switch rule."""
+"""Tests for Rule F's three tiers: trend (200-day) x swings (20-day volatility)."""
 
 from __future__ import annotations
 
@@ -55,7 +55,33 @@ def test_flips_back_on_after_five_closes_above() -> None:
     closes = _flat_then([101] * 5 + [80] * 8 + [130] * 5)
     state = compute_trend_state(closes, ma_window=MA)
     assert state.risk_on is True
-    assert state.hold_ticker == "UPRO"
+    # A 60% jump is extreme turbulence: back in an uptrend, but without leverage.
+    assert state.tier == "turbulent" and state.hold_ticker == "VOO" and state.calm is False
+
+
+def test_steady_uptrend_is_calm_and_leveraged() -> None:
+    state = compute_trend_state(_series(list(np.linspace(100, 150, 60))), ma_window=MA)
+    assert state.tier == "up" and state.calm is True
+    assert state.mix == {"UPRO": 0.75, "VOO": 0.25}
+    assert state.vol20 < 5 and state.vol_limit == 25
+
+
+def test_violent_uptrend_takes_leverage_off_after_five_turbulent_closes() -> None:
+    rng = np.random.default_rng(1)
+    calm_part = list(np.linspace(100, 150, 60))
+    wild = [150 * float(np.prod(1 + np.where(np.arange(i + 1) % 2, 0.04, -0.03))) for i in range(30)]
+    state = compute_trend_state(_series(calm_part + wild), ma_window=MA)
+    assert state.risk_on is True
+    assert state.vol20 > 25
+    assert state.tier == "turbulent" and state.mix == {"VOO": 1.0}
+    assert state.last_flip_date is not None  # the up -> turbulent change counts as a switch
+    del rng
+
+
+def test_downtrend_holds_half_t_bills_regardless_of_swings() -> None:
+    closes = _flat_then([101] * 5 + [90] * 5)
+    state = compute_trend_state(closes, ma_window=MA)
+    assert state.tier == "down" and state.mix == {"VOO": 0.5, "SGOV": 0.5}
 
 
 def test_close_equal_to_ma_counts_as_below() -> None:
@@ -102,7 +128,7 @@ def test_recent_flips_reports_moves_since_each_flip() -> None:
     from rebalance.strategy.trend_switch import recent_flips
 
     closes = _flat_then([101] * 5 + [80] * 8 + [130] * 8)
-    prices = pd.DataFrame({"UPRO": np.linspace(10, 20, len(closes)), "VOO": 50.0}, index=closes.index)
+    prices = pd.DataFrame({"UPRO": np.linspace(10, 20, len(closes)), "VOO": 50.0, "SGOV": 100.0}, index=closes.index)
     flips = recent_flips(closes, prices, ma_window=MA)
     assert [f["to"] for f in flips] == ["UPRO", "VOO"]  # newest first
     assert flips[0]["until"] is None
@@ -121,15 +147,16 @@ def test_mix_return_weights_each_fund_and_lets_it_drift() -> None:
     assert mix_return(prices, {"SSO": 1.0}, idx[0], idx[2]) is None
 
 
-def test_state_carries_both_mixes_at_two_and_a_half_x() -> None:
-    from rebalance.strategy.trend_switch import MIX_OFF, MIX_ON
+def test_tier_mixes_are_two_and_a_half_one_and_a_half_x() -> None:
+    from rebalance.strategy.trend_switch import MIXES
 
-    leverage = {"UPRO": 3.0, "VOO": 1.0}
-    assert sum(MIX_ON.values()) == pytest.approx(1.0)
-    assert sum(w * leverage[t] for t, w in MIX_ON.items()) == pytest.approx(2.5)
-    assert MIX_OFF == {"VOO": 1.0}
+    leverage = {"UPRO": 3.0, "VOO": 1.0, "SGOV": 0.0}
+    expected = {"up": 2.5, "turbulent": 1.0, "down": 0.5}
+    for tier, mix in MIXES.items():
+        assert sum(mix.values()) == pytest.approx(1.0)
+        assert sum(w * leverage[t] for t, w in mix.items()) == pytest.approx(expected[tier])
     state = compute_trend_state(_series(list(np.linspace(100, 150, 60))), ma_window=MA)
-    assert state.mix_on == MIX_ON and state.mix_off == MIX_OFF
+    assert (state.mix_on, state.mix_mid, state.mix_off) == (MIXES["up"], MIXES["turbulent"], MIXES["down"])
 
 
 def test_line_next_is_the_exact_threshold_for_the_next_close() -> None:

@@ -188,3 +188,37 @@ describe('buildPlan with the 2.5x mix (75% UPRO + 25% VOO / all VOO)', () => {
     expect(plan.status).toBe('unknown')
   })
 })
+
+describe('buildPlan with three tiers', () => {
+  const px = { SSO: 64, UPRO: 100, VOO: 500, SGOV: 100, SPY: 540 }
+  const base = { mix_on: { UPRO: 0.75, VOO: 0.25 }, mix_mid: { VOO: 1 }, mix_off: { VOO: 0.5, SGOV: 0.5 } }
+  const down = { ...base, risk_on: false, tier: 'down' as const, mix: { VOO: 0.5, SGOV: 0.5 } }
+  const turbulent = { ...base, risk_on: true, tier: 'turbulent' as const, mix: { VOO: 1 } }
+
+  test("today's case: old SSO + idle cash in a downtrend go half VOO, half SGOV", () => {
+    const plan = buildPlan(down, [roth([pos('SSO', 100)], 'roth', 1600)], px, ['roth'])
+    expect(plan).toMatchObject({ status: 'switch', reason: 'flip', moveUsd: 6400 })
+    if (plan.status !== 'switch') return
+    const [sell, ...buys] = plan.accounts[0]!.steps
+    expect(sell).toMatchObject({ action: 'sell', ticker: 'SSO', all: true })
+    expect(buys.map((b) => [b.ticker, b.usd])).toEqual([
+      ['VOO', 4000],
+      ['SGOV', 4000],
+    ])
+  })
+
+  test('up to turbulent: sell the UPRO, keep the VOO', () => {
+    const plan = buildPlan(turbulent, [roth([pos('UPRO', 75), pos('VOO', 5)])], px, ['roth'])
+    expect(plan).toMatchObject({ status: 'switch', reason: 'flip', moveUsd: 7500 })
+    if (plan.status !== 'switch') return
+    expect(plan.accounts[0]!.steps.map((s) => [s.action, s.ticker, s.usd, s.all])).toEqual([
+      ['sell', 'UPRO', 7500, true],
+      ['buy', 'VOO', 7500, false],
+    ])
+  })
+
+  test('other T-bill funds count as SGOV', () => {
+    const plan = buildPlan(down, [roth([pos('VOO', 10), pos('BIL', 50, 5000)])], px, ['roth'])
+    expect(plan.status).toBe('aligned')
+  })
+})

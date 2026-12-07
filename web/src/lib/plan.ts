@@ -5,8 +5,9 @@ import { bucketOf, currentMix, isLeveraged, isSleeveTicker, mixEntries, type Mix
  * Turns the market signal + synced holdings into the exact trades to place.
  * Pure: everything it needs is passed in, so it is tested without a database.
  *
- * The sleeve is the S&P money inside the sleeve accounts (Roth by default): the leveraged S&P
- * funds, the 1x S&P funds, and idle cash. Rule F is never in cash, so cash goes into the mix.
+ * The sleeve is the rule's money inside the sleeve accounts (Roth by default): the leveraged S&P
+ * funds, the 1x S&P funds, T-bill funds (SGOV) and idle cash. Idle cash goes into the mix; the
+ * downtrend tier's "cash" half is SGOV, which earns the T-bill rate.
  * Nothing else in those accounts (e.g. QLD, SMH) is ever touched.
  *
  * Each account is brought to the target mix on its own. Between switches the mix drifts (UPRO
@@ -136,7 +137,7 @@ function planAccount(a: Account, mix: Mix, prices: Record<string, number>): Acco
 }
 
 export function buildPlan(
-  signal: Pick<Signal, 'risk_on' | 'mix_on' | 'mix_off'>,
+  signal: Pick<Signal, 'risk_on' | 'mix_on' | 'mix_off' | 'mix_mid' | 'mix' | 'tier'>,
   accounts: Account[] | null,
   prices: Record<string, number>,
   sleeveKinds: string[]

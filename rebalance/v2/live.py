@@ -26,8 +26,12 @@ def if_closed_now(closes: pd.Series, price: float) -> dict[str, Any]:
     return {
         "risk_on": then.risk_on,
         "pending_days": then.pending_days,
-        "flips": then.risk_on != now.risk_on,
+        "flips": then.tier != now.tier,
         "spy_vs_ma_pct": then.spy_vs_ma_pct,
+        "tier": then.tier,
+        "calm": then.calm,
+        "vol_pending": then.vol_pending,
+        "vol20": then.vol20,
     }
 
 

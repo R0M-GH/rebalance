@@ -79,6 +79,28 @@ describe('decide with the 2.5x mix', () => {
   })
 })
 
+describe('decide with three tiers', () => {
+  const tiered = { hold_ticker: 'VOO', mix_on: { UPRO: 0.75, VOO: 0.25 }, mix_mid: { VOO: 1 }, mix_off: { VOO: 0.5, SGOV: 0.5 } }
+
+  test('swings rising inside an uptrend is a switch, explained by the swings', () => {
+    const s = signal({ ...tiered, risk_on: true, tier: 'turbulent', mix: { VOO: 1 }, calm: false, vol_limit: 25 })
+    const [n] = decide(input({ signal: s, previous: { as_of: '2026-12-01', risk_on: true, tier: 'up' } }))
+    expect(n).toMatchObject({ kind: 'flip', title: 'Switch to VOO (1x)' })
+    expect(n!.body).toContain('Market swings ran above 25% a year for 5 closes')
+  })
+
+  test('the first tiered day after an untiered one is not a switch when the side is the same', () => {
+    const s = signal({ ...tiered, risk_on: false, tier: 'down', mix: { VOO: 0.5, SGOV: 0.5 }, calm: false })
+    expect(decide(input({ signal: s, previous: { as_of: '2026-12-01', risk_on: false }, plan: aligned }))).toEqual([])
+  })
+
+  test('a downtrend flip names the half T-bill mix', () => {
+    const s = signal({ ...tiered, risk_on: false, tier: 'down', mix: { VOO: 0.5, SGOV: 0.5 } })
+    const [n] = decide(input({ signal: s, previous: { as_of: '2026-12-01', risk_on: true, tier: 'up' } }))
+    expect(n!.title).toBe('Switch to 50% VOO + 50% SGOV (0.5x)')
+  })
+})
+
 describe('decide', () => {
   test('a flip sends one push that names the trade', () => {
     const [notice, ...rest] = decide(input())

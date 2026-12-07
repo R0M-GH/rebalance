@@ -1,5 +1,5 @@
 import type { Signal } from '@/lib/ingest/schema'
-import { currentMix, leverageText, leveragedWeight, type Mix, mixLabel, otherMix } from '@/lib/mix'
+import { currentMix, leverageText, leveragedWeight, type Mix, mixAfterTrendFlip, mixLabel, tierOf } from '@/lib/mix'
 import { describeSteps, type Plan } from '@/lib/plan'
 
 /**
@@ -19,7 +19,7 @@ export type SyncError = 'not_configured' | 'reauth_required' | 'sync_failed' | n
 export type DecideInput = {
   signal: Signal
   /** The stored signal for the previous market day, if any. */
-  previous: Pick<Signal, 'as_of' | 'risk_on'> | null
+  previous: Pick<Signal, 'as_of' | 'risk_on' | 'tier'> | null
   plan: Plan
   syncError: SyncError
   lastSyncOkAt: Date | null
@@ -45,15 +45,27 @@ function planLines(plan: Plan): string {
   return 'Open the app for the steps.'
 }
 
+function whyItChanged(signal: Signal, previous: Pick<Signal, 'risk_on'>): string {
+  const days = signal.confirm_days
+  if (signal.risk_on !== previous.risk_on) {
+    return signal.risk_on
+      ? `The S&P closed above its 200-day average ${days} days in a row.`
+      : `The S&P closed below its 200-day average ${days} days in a row.`
+  }
+  const limit = Math.round(signal.vol_limit ?? 25)
+  return signal.calm
+    ? `Market swings stayed below ${limit}% a year for ${days} closes, so leverage goes back on.`
+    : `Market swings ran above ${limit}% a year for ${days} closes, so leverage comes off.`
+}
+
 export function decide(input: DecideInput): Notice[] {
   const { signal, previous, plan, syncError, lastSyncOkAt, now } = input
   const out: Notice[] = []
-  const flipped = previous != null && previous.as_of < signal.as_of && previous.risk_on !== signal.risk_on
+  // A switch is any tier change: the trend (200-day) or, within an uptrend, the swings (20-day).
+  const flipped = previous != null && previous.as_of < signal.as_of && tierOf(previous) !== tierOf(signal)
 
   if (flipped) {
-    const why = signal.risk_on
-      ? `The S&P closed above its 200-day average ${signal.confirm_days} days in a row.`
-      : `The S&P closed below its 200-day average ${signal.confirm_days} days in a row.`
+    const why = whyItChanged(signal, previous!)
     out.push({
       key: `flip:${signal.as_of}`,
       kind: 'flip',
@@ -82,7 +94,7 @@ export function decide(input: DecideInput): Notice[] {
 
   const remaining = signal.confirm_days - signal.pending_days
   if (!flipped && signal.pending_days > 0 && remaining === HEADS_UP_REMAINING) {
-    const other = name(otherMix(signal))
+    const other = name(mixAfterTrendFlip(signal))
     const side = signal.risk_on ? 'below' : 'above'
     out.push({
       key: `heads_up:${signal.as_of}`,
