@@ -121,8 +121,8 @@ function ActionCard({
         <p className="mt-4 text-[13px] leading-relaxed text-muted">
           {isDrift && 'Between switches the mix drifts, since UPRO moves 3x as fast as VOO. It has strayed far enough from target to reset. '}
           {isSwitch
-            ? 'Sell first, then buy once the sale fills. Buy each fund by dollar amount, using the sale money plus any cash already in the account. Market orders during market hours are fine. Tick each step as you place it.'
-            : 'Your positions already match the rule; this is idle cash. The rule is never in cash, so it goes into the mix by dollar amount. A market order during market hours is fine.'}
+            ? 'Sell first, then buy once the sale fills. Buy each fund by dollar amount, using the sale money plus any cash already in the account. Trade mid-day, away from the first and last 15 minutes. Use limit orders: sells at the bid, buys at the ask, so they fill right away. Not filled after a few minutes? Use a market order rather than leave the switch half-done. Tick each step as you place it.'
+            : 'Your positions already match the rule; this is idle cash. The rule is never in cash, so it goes into the mix by dollar amount. Mid-day, with a limit at the ask.'}
         </p>
       )}
     </section>
